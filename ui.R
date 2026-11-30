@@ -14,6 +14,28 @@ ui <- fluidPage(
   tags$head(
     tags$style(HTML(
       "label { font-size:100%; font-family:Times New Roman; margin-bottom:-15px; }"
+    )),
+    # Keep static plots inside pop-up & scroll instead of overflowing the page
+    tags$style(HTML(
+      "#genome-genomePlotStaticButton .modal-body,
+       #network-InteractiveNetwork .modal-body,
+       #string-ModalExamplePPI .modal-body {
+         max-height: 75vh;
+         overflow: auto;
+       }"
+    )),
+    # Shiny doesn't detect when bsModal plots become visible, and
+    # shown.bs.modal never fires. Rebind only modals containing plots
+    # after the 300 ms opening animation to trigger plot rendering.
+    tags$script(HTML(
+      "$(document).on('show.bs.modal', '.modal', function() {
+         var modal = this;
+         if (!$(modal).find('.shiny-plot-output').length) return;
+         setTimeout(function() {
+           Shiny.unbindAll(modal);
+           Shiny.bindAll(modal);
+         }, 500);
+       });"
     ))
   ),
   shinybusy::add_busy_spinner(spin = "fading-circle"), # add spinner
