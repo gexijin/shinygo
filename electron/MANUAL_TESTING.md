@@ -23,9 +23,10 @@ Last run: **0.87.0**, Linux (Ubuntu 24.04 in WSL) and Windows (x64).
   - Linux: `/tmp/shinygo-electron.log` (when started from a terminal, R's
     output also prints there)
 - **Data folder:** the log's `DATA_PARENT = ...` line shows where data115 and
-  the species databases are saved. It is a `shinygo` folder inside the
-  folder the app was started from, or inside the app's user data folder when
-  that one isn't writable.
+  the species databases are saved. An installed app always uses a `shinygo`
+  folder in the per-user app data folder (Windows: under `%APPDATA%`; macOS:
+  `~/Library/Application Support`; Linux: `~/.config`). Only a dev run
+  (`npm start`) puts it next to where it was started.
 - **Fresh start:** to test a first launch again, close the app and delete the
   data folder.
 
@@ -77,6 +78,9 @@ With human, then mouse:
 
 ## 6. Updating keeps your data
 
+0. ✅ EXPECT: the log's `DATA_PARENT` is in the per-user app data folder, not
+   in the install folder. ❌ FAIL (the bug fixed before 0.87.0's release):
+   Windows showing `...\AppData\Local\Programs\shinygo\shinygo`.
 1. DO: With an older version installed and a species already downloaded,
    install the new version over it.
 2. DO: Open ShinyGO. ✅ EXPECT: no data115 download, and the species you used

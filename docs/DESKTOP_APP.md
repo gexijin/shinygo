@@ -172,6 +172,29 @@ The check only finds what that WSL system lacked. A different minimal system
 could lack more; rerun the check after an install to find out. The R inside
 is Posit's Ubuntu 24.04 build, so the `.deb` targets Ubuntu 24.04.
 
+### Where downloads are saved
+
+**Problem (found 2026-12-03, installed CI build on Windows):** the log
+showed `DATA_PARENT = C:\Users\<user>\AppData\Local\Programs\shinygo\shinygo`,
+inside the install folder. An update replaces that folder, so every update
+would delete data115 and the species databases, and everything would be
+downloaded again (and nothing would work offline until then).
+
+**Cause:** `main.js` saved data in a `shinygo` folder inside the folder the
+app was started from (`process.cwd()`), if that folder was writable. The
+Windows Start menu starts the app in its install folder, and the per-user
+install is writable. On Linux the location depended on how the app was
+started (a terminal in `~` gave `~/shinygo`). macOS was already fine,
+because Finder starts apps in `/`, which the code skipped.
+
+**Fix:** one condition in `main.js`: installed apps (`app.isPackaged`)
+always use the per-user app data folder (`app.getPath('userData')`), which
+updates don't touch. Dev runs (`npm start`) still use the start folder.
+ShinyGO had no users yet, so no existing data needed moving. iDEP Desktop
+has the same code and does have users; fixing it there would also need to
+move existing data, or users would download everything again once.
+Checked by step 6 of `electron/MANUAL_TESTING.md`.
+
 ## What changed from iDEP's `electron/`
 
 - **Names:** `package.json` (`shinygo-desktop`, `com.shinygo.app`, product
@@ -278,8 +301,7 @@ is Posit's Ubuntu 24.04 build, so the `.deb` targets Ubuntu 24.04.
       `Get-Process Rscript -ErrorAction SilentlyContinue | Stop-Process -Force`.
       **Re-checked 2026-12-03 with the installed ShinyGO from CI:** after
       closing, `Get-Process Rscript` (Windows) and `pgrep -a Rscript` (Linux)
-      showed nothing. So it doesn't affect users. Closing stops R is now
-      step 6 of `electron/MANUAL_TESTING.md`.
+      showed nothing. So it doesn't affect users.
 11. **CI workflows.** They live in this public repo (decided 2026-12-03 with
     Orditus: all desktop code is public here).
     - **Written (2026-12-03):** `.github/workflows/build-electron-{linux,mac,windows}.yml`,
