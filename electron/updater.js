@@ -1,6 +1,6 @@
 const { app, dialog, shell } = require('electron');
 
-const RELEASES_API = 'https://api.github.com/repos/orditus-llc/idep-desktop/releases/latest';
+const RELEASES_API = 'https://api.github.com/repos/gexijin/shinygo/releases/latest';
 
 function parseVersion(v) {
   // Tags use a "desktop-v" prefix (e.g. desktop-v1.0.3); also tolerate a
@@ -55,7 +55,7 @@ async function checkForUpdates(parentWin) {
     defaultId: 0,
     cancelId: 1,
     title: 'Update available',
-    message: `iDEP ${latest} is available (you have ${current}).`,
+    message: `ShinyGO ${latest} is available (you have ${current}).`,
     detail: detail || undefined,
   };
 

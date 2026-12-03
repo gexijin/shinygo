@@ -1,13 +1,14 @@
 # install_packages.R
 # Shared cross-platform package installer using Posit Package Manager snapshots.
-# Called by the build-electron-{linux,mac,windows} CI workflows. (The dev
-# get_r_*.{sh,ps1} scripts install only shiny/golem/idepGolemDev directly.)
+# Called by the build-electron-{linux,mac,windows} CI workflows and by the
+# dev get_r_*.{sh,ps1} scripts.
 #
 # Usage:  Rscript install_packages.R [library_path]
 #   library_path  -- where to install packages (defaults to R's default .libPaths()[1])
 #
-# Reads dependencies directly from the DESCRIPTION file (including Remotes:
-# for archived/GitHub packages), so there is no manual package list to maintain.
+# ShinyGO is not an R package (no DESCRIPTION), so the packages are listed
+# below. Keep the list in sync with the library() calls in global.R and the
+# pkg:: calls in R/. Dependencies are resolved automatically.
 
 # ==================== Configuration ====================
 # CRAN and Bioconductor have separate snapshot calendars on PPM.
@@ -27,28 +28,6 @@ if (length(args) >= 1 && nzchar(args[1])) {
 } else {
   lib <- .libPaths()[1]
   cat("Installing to default library:", lib, "\n")
-}
-
-# ==================== Locate repo root (DESCRIPTION) ====================
-# This script lives at <repo>/electron/scripts/install_packages.R.
-# Derive the repo root so devtools::install_deps() can read DESCRIPTION.
-get_repo_root <- function() {
-  cmd_args <- commandArgs(trailingOnly = FALSE)
-  file_arg <- grep("--file=", cmd_args, value = TRUE)
-  if (length(file_arg) > 0) {
-    script_dir <- dirname(normalizePath(sub("--file=", "", file_arg[1])))
-    return(normalizePath(file.path(script_dir, "..", "..")))
-  }
-  # Fallback: assume working directory is the repo root
-  getwd()
-}
-
-repo_root <- get_repo_root()
-cat("Repo root :", repo_root, "\n")
-
-if (!file.exists(file.path(repo_root, "DESCRIPTION"))) {
-  stop("Cannot find DESCRIPTION at ", repo_root,
-       ". Run this script from the repo root or via Rscript electron/scripts/install_packages.R")
 }
 
 # ==================== Set up PPM repos ====================
@@ -91,12 +70,44 @@ if (!requireNamespace("pak", quietly = TRUE)) {
   install.packages("pak", lib = lib)
 }
 
-# ==================== Install all dependencies from DESCRIPTION ====================
-# pak::local_install_deps() reads Imports, Depends, and Remotes from DESCRIPTION.
-# Remotes: handles archived/GitHub packages (KEGG.db, biclust, PGSEA, ggalt).
-# Dependency ordering (e.g. biclust before QUBIC) is resolved automatically.
-cat("Installing all dependencies from DESCRIPTION ...\n\n")
-pak::local_install_deps(root = repo_root, lib = lib, upgrade = FALSE, dependencies = TRUE)
+# ==================== Install ShinyGO's packages ====================
+# Deliberately not installed: pathview and Rgraphviz (R/utils_kegg_pathview.R
+# carries its own copy of the pathview code), org.*.eg.db annotation packages
+# (optional: KEGG node labels fall back to Entrez IDs), and reactable/reshape2
+# (listed in the web server's install_packages.R but unused).
+shinygo_pkgs <- c(
+  # CRAN
+  "shiny", "shinyBS", "shinybusy", "ggplot2", "plotly", "gridExtra", "ggpubr",
+  "visNetwork", "igraph", "dendextend", "dplyr", "DT", "RSQLite", "DBI", "png",
+  "tippy",
+  # used only by the desktop's species download (ensure_species_db() in
+  # R/app_data.R): disk-space check and unpacking. curl comes in as a dependency.
+  "ps", "R.utils",
+  # Bioconductor
+  "KEGGREST", "KEGGgraph", "AnnotationDbi", "STRINGdb"
+)
+# Windows: Posit Package Manager has no Windows builds of Bioconductor
+# packages, so pak would compile every one from source. STRINGdb's compile
+# fails silently on Windows ("lazy loading failed", no message), and the
+# compiled ones (Biostrings, IRanges, S4Vectors, XVector) need Rtools.
+# Bioconductor's own Windows builds have the same versions: 3.21 is a closed
+# release, so they stay pinned. Installing them first means pak skips them.
+# type = "both" lets GenomeInfoDbData, a data-only package with nothing to
+# compile, install from source. CRAN dependencies still come from the
+# pinned Posit snapshot. See docs/DESKTOP_APP.md, "Windows: Bioconductor
+# packages".
+if (.Platform$OS.type == "windows") {
+  bioc_win <- "https://bioconductor.org/packages/3.21"
+  cat("Windows: installing Bioconductor packages as binaries from", bioc_win, "...\n\n")
+  install.packages(
+    c("KEGGREST", "KEGGgraph", "AnnotationDbi", "STRINGdb"),
+    lib = lib, type = "both",
+    repos = c(paste0(bioc_win, c("/bioc", "/data/annotation")), CRAN = cran_url)
+  )
+}
+
+cat("Installing ShinyGO packages ...\n\n")
+pak::pkg_install(shinygo_pkgs, lib = lib, upgrade = FALSE)
 
 # ==================== Summary ====================
 installed <- list.dirs(lib, recursive = FALSE, full.names = FALSE)

@@ -5,71 +5,36 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const net = require('net');
 const { checkForUpdates } = require('./updater');
-const { ensureEntitlement, setupShinyRequestAuth, startProCheckout, startPortalSession, getActionIdToken, fetchCurrentTier } = require('./auth-integration');
+// Login (Google sign-in + entitlement server) is on only when ENTITLEMENT_URL
+// is set in electron/.env. ShinyGO ships with it off: the auth files stay in
+// place, unused, so turning login on later is configuration plus a server,
+// not a rewrite. See docs/DESKTOP_APP.md, "Turning login on later".
+require('dotenv').config({ path: path.join(__dirname, '.env') });
+const LOGIN_ENABLED = Boolean(process.env.ENTITLEMENT_URL);
+// auth-integration.js throws on require when the OAuth settings are missing,
+// so it is only loaded when login is on. With login off these stay undefined
+// and every call site below is gated on LOGIN_ENABLED or a signed-in identity.
+const { ensureEntitlement, setupShinyRequestAuth, startProCheckout, startPortalSession, getActionIdToken, fetchCurrentTier } =
+  LOGIN_ENABLED ? require('./auth-integration') : {};
 const { getOrCreateHmacSecret } = require('./hmac');
 const { initShinyRelay, relayWebPreferences, setRelayTarget, stopShinyRelay, relayStats } = require('./shiny-relay-host');
 const { clearCredentials } = require('./cache');
 // Node 22+ (bundled in Electron 39) provides global fetch natively
 
-// IDEP_APP=dev selects the lightweight idepGolemDev diagnostic package instead
-// of the full idepGolem app. It does NOT affect authentication: the OAuth +
-// entitlement check and the HMAC handshake always run, in dev and production
-// alike. There is no auth bypass. Gated on !app.isPackaged so a shipped build
-// always loads the real app.
-const USE_DEV_PACKAGE = !app.isPackaged && process.env.IDEP_APP === 'dev';
-
 // THE single source of truth for which demo/species database this build ships.
-// It names both the bundled directory and the tarball bootstrap.R downloads
-// from bioinformatics.sdstate.edu, and it is passed to R as IDEP_DATA_VER.
+// It names the tarball bootstrap.R downloads from bioinformatics.sdstate.edu
+// on first launch, and it is passed to R as IDEP_DATA_VER.
 //
-// It MUST match `db_ver` in R/run_app.R. bootstrap.R downloads this version;
-// run_app() then independently looks for whatever db_ver says. When the two
-// disagree the app dies at startup: run_app() cannot find the database, tries
-// to download its own version, and 404s. That is exactly what broke 2.0.0 on
-// macOS after db_ver moved to data115 and the Electron side stayed on data113.
+// It MUST match `.app$db_ver` in R/app_data.R. bootstrap.R caches this
+// version's tarball; ShinyGO independently downloads whatever db_ver says. If
+// the two disagree the cache never matches and every launch re-downloads (in
+// iDEP the same mismatch broke 2.0.0 on macOS: data113 vs data115).
 //
 // Before changing this, confirm the tarball actually exists:
 //   curl -sI http://bioinformatics.sdstate.edu/data/<ver>/<ver>.tar.gz
 // A version that is set here but not published upstream ships an app that
 // cannot launch, on every platform at once.
 const DATA_VERSION = 'data115';
-
-// The R package name has changed before (idepGolem -> idep250 -> idep) and
-// could again. Nothing here may hardcode it:
-// R resolves system.file(package=) and packageVersion() against the INSTALLED
-// name, so a stale literal breaks the app at startup rather than at build time.
-//
-// Both the name and the version come from the DESCRIPTION that all three
-// build workflows stage into <resources>/app/DESCRIPTION:
-//   Package: -> passed to R as IDEP_APP_PKG so bootstrap.R loads the right one
-//   Version: -> the "iDEP" number on the splash, which must match the web app
-//
-// Read lazily and memoized: this runs before the R runtime is resolved, and a
-// packaged build never changes it mid-session.
-let appPackageCache = null;
-function getAppPackage() {
-  if (appPackageCache) return appPackageCache;
-  const appDir = app.isPackaged
-    ? path.join(process.resourcesPath, 'app')
-    : path.join(__dirname, 'app');
-  const descPath = path.join(appDir, 'DESCRIPTION');
-  const result = { name: '', version: '' };
-  try {
-    const text = fs.readFileSync(descPath, 'utf8');
-    const nameMatch = text.match(/^Package:[ \t]*(\S+)/m);
-    const verMatch = text.match(/^Version:[ \t]*(\S+)/m);
-    if (nameMatch) result.name = nameMatch[1];
-    if (verMatch) result.version = verMatch[1];
-  } catch (e) {
-    // Non-fatal. bootstrap.R falls back to scanning the bundled library for
-    // the package, and the splash falls back to omitting the iDEP version.
-    log('[app package]', 'could not read', descPath, String(e && e.message));
-  }
-  log('[app package]', 'name =', result.name || '(unknown)',
-    'version =', result.version || '(unknown)');
-  appPackageCache = result;
-  return result;
-}
 
 let childProc = null;
 
@@ -109,7 +74,7 @@ app.on('session-created', (ses) => {
 });
 
 // ---------- logging ----------
-const LOG_FILE = path.join(app.getPath('temp'), 'idep-electron.log');
+const LOG_FILE = path.join(app.getPath('temp'), 'shinygo-electron.log');
 function log(...args) {
   try {
     const line = args.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
@@ -548,14 +513,12 @@ function showPlaceholder() {
 
   attachWindowDiagnostics(global.win);
 
-  // IDEP_VERSION is the R package's version, which is what people mean by
-  // "iDEP" and what the web app shows -- desktop and iDEP versions are kept
-  // in lockstep, so the splash only shows this one number.
+  // ShinyGO has no R package version, so the splash shows the desktop app's
+  // own version (package.json).
   const splashPath = path.join(__dirname, 'splash.html');
-  const idepVersion = getAppPackage().version;
   const html = fs.readFileSync(splashPath, 'utf8')
     .replace('{{LOG_FILE}}', LOG_FILE.replace(/\\/g, '/'))
-    .replace('{{IDEP_VERSION}}', idepVersion || 'unknown');
+    .replace('{{APP_VERSION}}', app.getVersion());
 
   global.win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
 }
@@ -766,15 +729,17 @@ function buildAppMenu() {
     },
   ];
 
-  // Auth always runs, so there is always an account to sign out of.
-  template.push({
-    label: 'Account',
-    submenu: [
-      { label: 'Manage Subscription', click: () => manageSubscriptionFlow() },
-      { type: 'separator' },
-      { label: 'Sign Out', click: () => signOutFlow() },
-    ],
-  });
+  // Only with login on is there an account to manage or sign out of.
+  if (LOGIN_ENABLED) {
+    template.push({
+      label: 'Account',
+      submenu: [
+        { label: 'Manage Subscription', click: () => manageSubscriptionFlow() },
+        { type: 'separator' },
+        { label: 'Sign Out', click: () => signOutFlow() },
+      ],
+    });
+  }
 
   return Menu.buildFromTemplate(template);
 }
@@ -783,7 +748,7 @@ function buildAppMenu() {
 // download the latest build. Override via RELEASES_PAGE in electron/.env
 // (loaded by auth-integration.js on require); falls back to GitHub releases.
 const RELEASES_PAGE = process.env.RELEASES_PAGE ||
-  'https://github.com/orditus-llc/idep-desktop/releases/latest';
+  'https://github.com/gexijin/shinygo/releases/latest';
 
 // Open Stripe Checkout for Premium in the system browser, then tell the user
 // to finish there. Shared by the trial-ended and update-required dialogs.
@@ -931,11 +896,12 @@ async function createWindow() {
   showPlaceholder();
 
   // --- Auth gate ---
-  // Always run the OAuth + entitlement check before spawning R — there is no
-  // dev bypass. On failure, show a dialog and quit without launching R.
+  // With login on, run the OAuth + entitlement check before spawning R. On
+  // failure, show a dialog and quit without launching R. With login off,
+  // identity and hmacSecret stay null and R runs without the handshake.
   let identity = null;
   let hmacSecret = null;
-  {
+  if (LOGIN_ENABLED) {
     const result = await ensureEntitlement((pct, text) => setSplashProgress(pct, text));
     if (result.ok) {
       identity = result.identity;
@@ -989,14 +955,6 @@ async function createWindow() {
 
   setSplashProgress(0.1, 'Preparing data directory…');
 
-  // demo data directory under app
-  const DEMO_DIR = path.join(APP_DIR, DATA_VERSION);
-  let demoDirExists = false;
-  try {
-    demoDirExists = fs.existsSync(DEMO_DIR) && fs.readdirSync(DEMO_DIR).length > 0;
-  } catch {}
-  log('[demo data]', 'DEMO_DIR =', DEMO_DIR, 'exists =', demoDirExists);
-
   // data dir
   // "if the directory the user launched from is real, isn't root, and is writable, drop the idep/ data folder right next to them;
   //    otherwise fall back to the OS's user-data location."
@@ -1010,8 +968,8 @@ async function createWindow() {
   // the spawned R process, just never read back FROM the host environment.
   const LAUNCH_DIR = process.cwd();
   let DATA_PARENT;
-  if (LAUNCH_DIR && LAUNCH_DIR !== '/' && isWritableDir(LAUNCH_DIR)) DATA_PARENT = path.join(LAUNCH_DIR, 'idep');
-  else DATA_PARENT = path.join(app.getPath('userData'), 'idep');
+  if (LAUNCH_DIR && LAUNCH_DIR !== '/' && isWritableDir(LAUNCH_DIR)) DATA_PARENT = path.join(LAUNCH_DIR, 'shinygo');
+  else DATA_PARENT = path.join(app.getPath('userData'), 'shinygo');
   try {
     fs.mkdirSync(DATA_PARENT, { recursive: true });
   } catch (e) {
@@ -1021,15 +979,13 @@ async function createWindow() {
     app.quit(); return;
   }
 
-  // sanity — the dev package (idepGolemDev) loads directly, so app.R isn't needed
-  if (!USE_DEV_PACKAGE) {
-    const appR = path.join(APP_DIR, 'app.R');
-    if (!fs.existsSync(appR)) {
-      const msg = `Missing app/app.R.\nLooked at: ${appR}\nLog: ${LOG_FILE}`;
-      log('[FATAL]', msg);
-      try { dialog.showErrorBox('Missing app.R', msg); } catch {}
-      app.quit(); return;
-    }
+  // sanity — scripts/stage_app.js copies the ShinyGO app into app/
+  const uiR = path.join(APP_DIR, 'ui.R');
+  if (!fs.existsSync(uiR)) {
+    const msg = `Missing app/ui.R (run \`npm run stage\`).\nLooked at: ${uiR}\nLog: ${LOG_FILE}`;
+    log('[FATAL]', msg);
+    try { dialog.showErrorBox('Missing ShinyGO app', msg); } catch {}
+    app.quit(); return;
   }
 
   // runtime
@@ -1069,13 +1025,11 @@ async function createWindow() {
         ...process.env,
         ...env,
         IDEP_DATA_DIR: DATA_PARENT,   // canonical data-directory variable
-        IDEP_DATABASE: DATA_PARENT,   // legacy alias: run_app.R / RMD workflows still read it
+        IDEP_DATABASE: DATA_PARENT,   // ShinyGO's R/app_data.R reads this one
         IDEP_APP_DIR: APP_DIR,
         IDEP_HOST: host,
         IDEP_PORT: String(port),
-        IDEP_DEMO_DIR: DEMO_DIR, // pass demo dir hint to R
         IDEP_DATA_VER: DATA_VERSION, // single source of truth; see DATA_VERSION
-        IDEP_APP_PKG: getAppPackage().name, // renamed every release; see getAppPackage
         R_LIBS_USER: path.join(path.dirname(rscript), '..', 'library'),
         // Cleared, not inherited: a host R install's R_LIBS would otherwise
         // splice unrelated packages into .libPaths() via the ...process.env

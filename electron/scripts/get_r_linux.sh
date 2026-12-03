@@ -86,46 +86,32 @@ chmod +x "${PANDOC_DEST}/pandoc"
 echo "✅ pandoc ${PANDOC_VER} ready at: ${PANDOC_DEST}/pandoc"
 
 # ==================== System Dependencies (dev) ====================
-# Minimal build deps for shiny + golem only. Production CI installs a
-# much larger set for the full Bioconductor stack.
+# Build deps for ShinyGO's packages (igraph needs glpk + libxml2; the
+# graphics stack needs png/fontconfig/freetype/harfbuzz/fribidi). Most
+# packages come as PPM binaries, so this covers the few that compile.
 echo ""
 echo "==================== Installing system build dependencies (dev) ===================="
 
 sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends \
-  build-essential libcurl4-openssl-dev libssl-dev
+  build-essential cmake gfortran libcurl4-openssl-dev libssl-dev libxml2-dev \
+  libpng-dev libglpk-dev libfontconfig1-dev libfreetype6-dev libharfbuzz-dev \
+  libfribidi-dev
 
-# ==================== Install dev R packages ====================
-# shiny + golem + jose + rmarkdown + idepGolemDev — enough to run the
-# diagnostic Shiny app, verify the Electron->Shiny auth handshake (jose
-# decodes the session JWT; it pulls in openssl/askpass/sys — libssl-dev above
-# covers the build), and re-check the bundled pandoc.linux via
-# rmarkdown::pandoc_available() without a manual install.packages() call.
-# Production (build-electron-linux.yml) uses install_packages.R for the full
-# ~355-package runtime; this dev script deliberately does not.
+# ==================== Install ShinyGO's R packages ====================
+# Same installer and pinned snapshot as the build workflows, so a local run
+# matches what ships.
 echo ""
-echo "==================== Installing dev packages (shiny + golem + jose + rmarkdown + idepGolemDev) ===================="
+echo "==================== Installing ShinyGO R packages ===================="
 
 LIB="${RDEST}/library"
-DEV_PKG="${ELECTRON_DIR}/idepGolemDev"
-
-echo "Library      : ${LIB}"
-echo "idepGolemDev : ${DEV_PKG}"
+echo "Library : ${LIB}"
 echo ""
 
 # Suppress the developer's user library (default ~/R/x86_64-pc-linux-gnu-library/...)
-# so install.packages doesn't skip transitives it considers "already installed"
-# there — which would leave the bundled runtime missing rlang/cli/glue/etc. at
-# app launch. R treats the literal string "NULL" as "no user library".
-# --vanilla alone is not enough because R sets the default R_LIBS_USER path
-# even when .Renviron is suppressed.
-R_LIBS_USER=NULL ${RSCRIPT} --vanilla -e "install.packages(c('shiny','golem','jose','rmarkdown'), lib='${LIB}', repos='https://cloud.r-project.org')"
+# so packages it considers "already installed" there are still installed
+# into the bundled runtime. R treats the literal string "NULL" as "no user
+# library"; --vanilla alone is not enough.
+R_LIBS_USER=NULL ${RSCRIPT} --vanilla "${SCRIPT_DIR}/install_packages.R" "${LIB}"
 
-R_LIBS_USER=NULL "${RDEST}/bin/R" --vanilla CMD INSTALL --library="${LIB}" "${DEV_PKG}"
-
-echo "✅ dev packages installed (shiny + golem + jose + rmarkdown + idepGolemDev)"
-
-# Sanity-check the pandoc bundled above: RSTUDIO_PANDOC is the same env var
-# main.js sets on the spawned R process, so this is the same lookup path the
-# packaged app uses.
-RSTUDIO_PANDOC="${PANDOC_DEST}" R_LIBS_USER=NULL ${RSCRIPT} --vanilla -e "cat('pandoc_available:', rmarkdown::pandoc_available(), '| version:', as.character(rmarkdown::pandoc_version()), '\n')"
+echo "✅ ShinyGO R packages installed"

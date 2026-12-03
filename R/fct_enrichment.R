@@ -524,6 +524,7 @@ find_pathway_db <- function(converted, selectOrg) {
   if (selectOrg != .app$speciesChoice[[1]]) {
     ix <- grep(findSpeciesById(selectOrg)[1, 1], .app$gmtFiles)
   }
+  ensure_species_db(ix) # desktop only: download the database on first use
   ix
 }
 

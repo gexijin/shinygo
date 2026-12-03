@@ -107,50 +107,30 @@ try {
   Copy-Item -Force -Path (Join-Path $tmp "pandoc-$pandocVer\pandoc.exe") -Destination (Join-Path $destPandoc "pandoc.exe")
   Write-Host "✅ pandoc $pandocVer ready under $destPandoc"
 
-  # ==================== Install dev R packages ====================
-  # shiny + golem + jose + rmarkdown + idepGolemDev — enough to run the
-  # diagnostic Shiny app, verify the Electron->Shiny auth handshake (jose
-  # decodes the session JWT; it pulls in openssl/askpass/sys), and re-check
-  # the bundled pandoc.win via rmarkdown::pandoc_available() without a manual
-  # install.packages() call. Production (build-electron-windows.yml) uses
-  # install_packages.R for the full ~355-package runtime; this dev script
-  # deliberately does not.
+  # ==================== Install ShinyGO's R packages ====================
+  # Same installer and pinned snapshot as the build workflows, so a local run
+  # matches what ships.
   Write-Host ""
-  Write-Host "==================== Installing dev packages (shiny + golem + jose + rmarkdown + idepGolemDev) ===================="
+  Write-Host "==================== Installing ShinyGO R packages ===================="
 
   $lib  = Join-Path $destR "library"
   $libR = $lib -replace '\\', '/'
-  $devPkg = Join-Path $electronDir "idepGolemDev"
-  $Rexe   = Join-Path $destR "bin\R.exe"
-
-  Write-Host "Library      : $lib"
-  Write-Host "idepGolemDev : $devPkg"
+  $installer = Join-Path $PSScriptRoot "install_packages.R"
+  Write-Host "Library : $lib"
   Write-Host ""
 
   $savedPref = $ErrorActionPreference
   $ErrorActionPreference = "Continue"
 
   # Suppress the developer's user library (default %LOCALAPPDATA%\R\win-library\4.5)
-  # so install.packages doesn't skip transitives it considers "already installed"
-  # there — which would leave the bundled runtime missing rlang/cli/glue/etc. at
-  # app launch. R treats the literal string "NULL" as "no user library".
-  # --vanilla alone is not enough on Windows because R sets the default
-  # R_LIBS_USER path even when .Renviron is suppressed.
+  # so packages it considers "already installed" there are still installed
+  # into the bundled runtime. R treats the literal string "NULL" as "no user
+  # library"; --vanilla alone is not enough on Windows.
   $savedRLibsUser = $env:R_LIBS_USER
   $env:R_LIBS_USER = "NULL"
   try {
-    & $destRscript --vanilla -e "install.packages(c('shiny','golem','jose','rmarkdown'), lib='$libR', repos='https://cloud.r-project.org')" 2>&1 | Write-Host
-    if ($LASTEXITCODE -ne 0) { throw "Installing shiny/golem/jose/rmarkdown failed with exit code $LASTEXITCODE" }
-
-    & $Rexe --vanilla CMD INSTALL --library="$lib" "$devPkg" 2>&1 | Write-Host
-    if ($LASTEXITCODE -ne 0) { throw "Installing idepGolemDev failed with exit code $LASTEXITCODE" }
-
-    # Sanity-check the pandoc bundled above: RSTUDIO_PANDOC is the same env
-    # var main.js sets on the spawned R process, so this is the same lookup
-    # path the packaged app uses.
-    $env:RSTUDIO_PANDOC = $destPandoc
-    & $destRscript --vanilla -e "cat('pandoc_available:', rmarkdown::pandoc_available(), '| version:', as.character(rmarkdown::pandoc_version()), '\n')" 2>&1 | Write-Host
-    Remove-Item Env:\RSTUDIO_PANDOC
+    & $destRscript --vanilla $installer $libR 2>&1 | Write-Host
+    if ($LASTEXITCODE -ne 0) { throw "install_packages.R failed with exit code $LASTEXITCODE" }
   } finally {
     $env:R_LIBS_USER = $savedRLibsUser
   }
@@ -158,7 +138,7 @@ try {
   $ErrorActionPreference = $savedPref
 
   Write-Host ""
-  Write-Host "✅ dev packages installed (shiny + golem + jose + rmarkdown + idepGolemDev)"
+  Write-Host "✅ ShinyGO R packages installed"
 }
 finally {
   if (Test-Path $tmp) {

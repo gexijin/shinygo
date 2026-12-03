@@ -84,39 +84,21 @@ cp "${TMP}/pandoc-extracted/pandoc-${PANDOC_VER}-${ARCH}/bin/pandoc" "${PANDOC_D
 chmod +x "${PANDOC_DEST}/pandoc"
 echo "✅ pandoc ${PANDOC_VER} ready at: ${PANDOC_DEST}/pandoc"
 
-# ==================== Install dev R packages ====================
-# shiny + golem + jose + rmarkdown + idepGolemDev — enough to run the
-# diagnostic Shiny app, verify the Electron->Shiny auth handshake (jose
-# decodes the session JWT; it pulls in openssl/askpass/sys), and re-check the
-# bundled pandoc.mac via rmarkdown::pandoc_available() without a manual
-# install.packages() call. Production (build-electron-mac.yml) uses
-# install_packages.R for the full ~355-package runtime; this dev script
-# deliberately does not.
+# ==================== Install ShinyGO's R packages ====================
+# Same installer and pinned snapshot as the build workflows, so a local run
+# matches what ships.
 echo ""
-echo "==================== Installing dev packages (shiny + golem + jose + rmarkdown + idepGolemDev) ===================="
+echo "==================== Installing ShinyGO R packages ===================="
 
 RSCRIPT="${RFRAMEWORK_DEST}/Resources/bin/Rscript"
-RBIN="${RFRAMEWORK_DEST}/Resources/bin/R"
 LIB="${RFRAMEWORK_DEST}/Resources/library"
-DEV_PKG="${ELECTRON_DIR}/idepGolemDev"
-
-echo "Library      : ${LIB}"
-echo "idepGolemDev : ${DEV_PKG}"
+echo "Library : ${LIB}"
 echo ""
 
 # Suppress the developer's user library (default ~/Library/R/x.y/library)
-# so install.packages doesn't skip transitives it considers "already installed"
-# there — which would leave the bundled runtime missing rlang/cli/glue/etc. at
-# app launch. R treats the literal string "NULL" as "no user library".
-# --vanilla alone is not enough because R sets the default R_LIBS_USER path
-# even when .Renviron is suppressed.
-R_LIBS_USER=NULL ${RSCRIPT} --vanilla -e "install.packages(c('shiny','golem','jose','rmarkdown'), lib='${LIB}', repos='https://cloud.r-project.org')"
+# so packages it considers "already installed" there are still installed
+# into the bundled runtime. R treats the literal string "NULL" as "no user
+# library"; --vanilla alone is not enough.
+R_LIBS_USER=NULL ${RSCRIPT} --vanilla "${SCRIPT_DIR}/install_packages.R" "${LIB}"
 
-R_LIBS_USER=NULL "${RBIN}" --vanilla CMD INSTALL --library="${LIB}" "${DEV_PKG}"
-
-# Sanity-check the pandoc bundled above: RSTUDIO_PANDOC is the same env var
-# main.js sets on the spawned R process, so this is the same lookup path the
-# packaged app uses.
-RSTUDIO_PANDOC="${PANDOC_DEST}" R_LIBS_USER=NULL ${RSCRIPT} --vanilla -e "cat('pandoc_available:', rmarkdown::pandoc_available(), '| version:', as.character(rmarkdown::pandoc_version()), '\n')"
-
-echo "✅ dev packages installed (shiny + golem + jose + idepGolemDev)"
+echo "✅ ShinyGO R packages installed"

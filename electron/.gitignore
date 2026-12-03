@@ -1,0 +1,6 @@
+# Build output and local secrets. Never commit these.
+node_modules/
+app/
+runtime/
+dist/
+.env

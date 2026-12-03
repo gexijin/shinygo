@@ -1,7 +1,7 @@
 {
-  "name": "idepGolem",
-  "version": "2.6.0",
-  "description": "Desktop App for iDEP",
+  "name": "shinygo",
+  "version": "0.87.0",
+  "description": "Desktop App for ShinyGO",
   "private": true,
   "main": "main.js",
   "author": {
@@ -10,13 +10,13 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/orditus-llc/idep-enterprise.git"
+    "url": "https://github.com/gexijin/shinygo.git"
   },
   "license": "CC-BY-NC-3.0",
   "scripts": {
-    "start": "electron .",
-    "dev": "cross-env IDEP_APP=dev electron .",
-    "dist": "electron-builder --publish=never"
+    "stage": "node scripts/stage_app.js",
+    "start": "node scripts/stage_app.js && electron .",
+    "dist": "node scripts/stage_app.js && electron-builder --publish=never"
   },
   "dependencies": {
     "dotenv": "^16.4.5",
@@ -32,8 +32,8 @@
     "electron-builder": "^26.8.2"
   },
   "build": {
-    "appId": "com.idepgolem.app",
-    "productName": "iDEP",
+    "appId": "com.shinygo.app",
+    "productName": "ShinyGO",
     "asar": false,
     "compression": "maximum",
     "files": [
@@ -99,7 +99,7 @@
         "deb"
       ],
       "category": "Science",
-      "artifactName": "idep-${version}-linux-${arch}.${ext}",
+      "artifactName": "shinygo-${version}-linux-${arch}.${ext}",
       "maintainer": "Xijin Ge <gexijin@gmail.com>"
     },
     "nsis": {
