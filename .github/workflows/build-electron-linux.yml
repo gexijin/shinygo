@@ -1,0 +1,268 @@
+name: Build Linux (Electron + R.linux)
+
+on:
+  workflow_dispatch:
+
+  # Merging into release (what the server deploys) builds test installers.
+  # A desktop-v* tag on that commit builds the signed ones and publishes them.
+  push:
+    branches:
+      - release
+    tags:
+      - "desktop-v*"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      # Reclaim disk space on the runner VM before the R runtime + build fill it up.
+      # Pre ~14GB free, Post ~30-40GB free
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          swap-storage: true
+        # Download repo's code onto the runner VM
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set package directory
+        run: echo "PACKAGE_DIR=electron" >> "$GITHUB_ENV"
+
+      # Matching the Electron 39.8.4 runtime that bundles Node.js 22
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ env.PACKAGE_DIR }}/package-lock.json
+
+      # Install npm deps where package.json actually is
+      - name: Install npm deps
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: |
+          set -euxo pipefail
+          if [ -f package-lock.json ]; then
+            npm ci || (rm -rf node_modules && npm install --no-fund --no-audit)
+          else
+            npm install --no-fund --no-audit
+          fi
+
+      - name: Ensure electron-builder present
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: |
+          set -euxo pipefail
+          if ! npx --yes --package=electron-builder@26.8.2 --call "echo ok" >/dev/null 2>&1; then
+            npm install -D electron-builder@26.8.2
+          fi
+
+      # electron/package.json's "version" is the single source of truth for
+      # the release version. Release tags (desktop-v*) must match it — running
+      # `npm version` in electron/ keeps the bump, commit, and tag in sync
+      # automatically. This guard fails fast (~10s) if a mismatched tag is
+      # pushed, instead of building and publishing a misnamed installer.
+      - name: Verify tag matches package.json version
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: |
+          set -euo pipefail
+          TAG_VER="${GITHUB_REF_NAME#desktop-v}"
+          PKG_VER="$(node -p "require('./package.json').version")"
+          echo "tag version  = $TAG_VER"
+          echo "package.json = $PKG_VER"
+          if [ "$TAG_VER" != "$PKG_VER" ]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' does not match electron/package.json version '$PKG_VER'. Run 'npm version' in electron/ to keep them in sync."
+            exit 1
+          fi
+          echo "Version check OK — building desktop-v$PKG_VER"
+
+      # Write the login config from Actions secrets so it ships in the installer.
+      # None of these secrets exist yet, so ENTITLEMENT_URL is empty and login
+      # stays off. Adding the secrets turns it on (docs/DESKTOP_APP.md).
+      - name: Write electron/.env from secrets
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: |
+          cat > .env <<EOF
+          GOOGLE_OAUTH_CLIENT_ID=${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET=${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          ENTITLEMENT_URL=${{ secrets.ENTITLEMENT_URL }}
+          CHECKOUT_URL=${{ secrets.CHECKOUT_URL }}
+          PORTAL_URL=${{ secrets.PORTAL_URL }}
+          EOF
+
+      - name: Setup R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.1'
+
+      - name: Install system libraries for R packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            cmake \
+            gfortran \
+            libcurl4-openssl-dev \
+            libssl-dev \
+            libxml2-dev \
+            libpng-dev \
+            libjpeg-dev \
+            libcairo2-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libtiff5-dev \
+            libharfbuzz-dev \
+            libfribidi-dev \
+            libgit2-dev \
+            libsodium-dev \
+            libglpk-dev \
+            libmagick++-6.q16-dev \
+            libproj-dev \
+            `# --- inherited from original workflow, may not be needed ---` \
+            libxt-dev \
+            libglib2.0-dev \
+            libudunits2-dev \
+            libgdal-dev \
+            libgeos-dev
+
+      # Stage a full R runtime into runtime/R.linux
+      - name: Stage R.linux (mirror R.home into runtime/R.linux)
+        run: |
+          set -euo pipefail
+          RHOME=$(Rscript -e "cat(R.home())")
+          if [ -z "$RHOME" ]; then
+            echo "Could not get R.home()" >&2
+            exit 1
+          fi
+          dst="${PACKAGE_DIR}/runtime/R.linux"
+          mkdir -p "$dst"
+          rsync -a "$RHOME"/ "$dst"/
+          echo "RHOME  = $RHOME"
+          echo "R.linux = $dst"
+
+          # Fix hardcoded paths so R works after relocation
+          bash electron/scripts/patch_r_linux.sh "$dst"
+
+      - name: Resolve bundled paths (debug)
+        run: |
+          set -euo pipefail
+          app="$PACKAGE_DIR"
+          lib="$app/runtime/R.linux/library"
+          rscript="$app/runtime/R.linux/bin/Rscript"
+          echo "APP:      $app"
+          echo "Rscript:  $rscript"
+          echo "LIB PATH: $lib"
+          if [ ! -x "$rscript" ]; then
+            echo "Bundled Rscript not found or not executable: $rscript" >&2
+            exit 1
+          fi
+          mkdir -p "$lib"
+
+      # rmarkdown shells out to the pandoc binary; it's not an R package, so
+      # install_packages.R can't fetch it. Ship the official static build.
+      # See main.js getRuntime() for the matching PATH/RSTUDIO_PANDOC wiring.
+      - name: Stage pandoc
+        env:
+          PANDOC_VERSION: "3.11"
+        run: |
+          set -euo pipefail
+          dest="$PACKAGE_DIR/runtime/pandoc.linux"
+          tmp="$(mktemp -d)"
+          curl -fL --retry 3 -o "$tmp/pandoc.tar.gz" \
+            "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz"
+          tar -xzf "$tmp/pandoc.tar.gz" -C "$tmp"
+          mkdir -p "$dest"
+          cp "$tmp/pandoc-${PANDOC_VERSION}/bin/pandoc" "$dest/pandoc"
+          chmod +x "$dest/pandoc"
+          echo "pandoc ${PANDOC_VERSION} ready at: $dest/pandoc"
+
+      # Restores the installed R packages so they are not reinstalled on every
+      # run. The key is install_packages.R's hash: it holds the package list and
+      # the pinned snapshot dates, so editing it means a clean reinstall. There
+      # is no fallback key on purpose; a partial match would ship the old
+      # pinned versions. (iDEP also keys on its DESCRIPTION, which ShinyGO
+      # doesn't have.)
+      - name: Cache bundled R library
+        id: r-lib-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.PACKAGE_DIR }}/runtime/R.linux/library
+          key: rlib-linux-x64-R4.5.1-${{ env.ImageOS }}-${{ runner.arch }}-${{ hashFiles('electron/scripts/install_packages.R') }}
+
+      - name: Install R packages via PPM snapshot
+        if: steps.r-lib-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          rscript="$PACKAGE_DIR/runtime/R.linux/bin/Rscript"
+          lib="$PACKAGE_DIR/runtime/R.linux/library"
+          "$rscript" --no-save --no-restore electron/scripts/install_packages.R "$lib"
+
+      # Explicit save rather than the post-job one: on macOS the "Reclaim
+      # staging space" step deletes runtime/ before the job ends.
+      - name: Save bundled R library cache
+        # Only release writes. Release runs reuse it; tag runs can read it only
+        # if release is the repo's default branch, otherwise they reinstall.
+        if: steps.r-lib-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/release'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.PACKAGE_DIR }}/runtime/R.linux/library
+          key: ${{ steps.r-lib-cache.outputs.cache-primary-key }}
+
+      # Copies global.R, ui.R, server.R, R/, www/ and the two .html files into
+      # electron/app/ (scripts/stage_app.js). Replaces iDEP's R package build:
+      # ShinyGO is a plain Shiny app folder, not an R package.
+      - name: Stage ShinyGO app into electron/app
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm run stage
+
+      # Fails the build if a package didn't install. On Windows STRINGdb once
+      # failed to install without any error, so this loads each one.
+      # .libPaths(.Library) leaves only the bundled library, so a copy in the
+      # runner's own R library can't make it pass.
+      - name: Verify required pkgs in bundled lib
+        run: |
+          "$PACKAGE_DIR/runtime/R.linux/bin/Rscript" --vanilla -e ".libPaths(.Library); for (p in c('shiny','plotly','RSQLite','igraph','visNetwork','AnnotationDbi','KEGGREST','KEGGgraph','STRINGdb')) { if (!requireNamespace(p, quietly = TRUE)) stop('package not loadable: ', p); cat('OK', p, '\\n') }"
+
+      - name: Build (npm run dist)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI: "true"
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: |
+          set -euxo pipefail
+          if jq -e '.scripts.dist' package.json >/dev/null 2>&1; then
+            npm run dist
+          else
+            npx electron-builder --linux --x64 --publish=never
+          fi
+
+      # continue-on-error: a full storage quota must not discard a finished build.
+      - name: Upload dist artifacts
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-installer
+          path: ${{ env.PACKAGE_DIR }}/dist/*.deb
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Publish to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.PACKAGE_DIR }}/dist/*.deb
+          fail_on_unmatched_files: true

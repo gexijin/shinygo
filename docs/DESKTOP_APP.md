@@ -227,19 +227,61 @@ skips them.
       led to the fix in [Windows: Bioconductor packages](#windows-bioconductor-packages).
       With that fix, the Windows install finished and the app tested
       well.
-11. **CI workflows.** First decide where they live: in this public repo, or
-    in a private `shinygo-desktop` repo that builds from this one (waiting on
-    Orditus, because the electron code comes from their private
-    `idep-enterprise`). Then adapt iDEP's
-    `build-electron-{linux,mac,windows}.yml`:
-    - run `npm run stage` instead of staging an R package
-    - drop the `DESCRIPTION` and package-build steps
-    - cache key on `install_packages.R` only
-    - publish to the public releases location
-    - signing only runs on `desktop-v*` tags when its secrets exist
-
-    Then run each workflow by hand (`workflow_dispatch`, unsigned) and install
-    the result on real machines. Adapt `MANUAL_TESTING.md` for ShinyGO.
+    - **Known dev-only quirk (Windows, `npm start`):** sometimes R keeps
+      running after the window is closed (seen in 1 of 3 runs). On Windows,
+      `bin\Rscript.exe` starts a second process, `bin\x64\Rscript.exe`, and
+      that second one is what survives. It holds a lock on `electron\app`, so
+      the next `npm start` fails with `EBUSY` when it tries to re-stage the
+      app. The installed iDEP Desktop, which closes R the same way, killed R
+      every time it was tested, even when closed mid-load. So this looks
+      limited to dev runs, and `main.js` is left unchanged. To clear it, close
+      iDEP Desktop first if it is open, then run in PowerShell:
+      `Get-Process Rscript -ErrorAction SilentlyContinue | Stop-Process -Force`.
+      Re-check with the packaged ShinyGO installer in step 11.
+11. **CI workflows.** They live in this public repo (decided 2026-12-03 with
+    Orditus: all desktop code is public here).
+    - **Written (2026-12-03):** `.github/workflows/build-electron-{linux,mac,windows}.yml`,
+      copied from iDEP's and changed as follows:
+      - **No R package build.** iDEP is an R package: its workflows read the
+        package name from `DESCRIPTION`, build it with `R CMD build`, install
+        it into the bundled library, and copy `app.R`, `R/` and `DESCRIPTION`
+        into `electron/app/`. ShinyGO is a plain app folder with no
+        `DESCRIPTION`, so all of that is replaced by one step, `npm run stage`.
+      - **Package check.** iDEP's check printed whether `hgu133plus2.db` was
+        installed and never failed. Now the build fails if any of shiny,
+        plotly, RSQLite, igraph, visNetwork, AnnotationDbi, KEGGREST,
+        KEGGgraph or STRINGdb can't be loaded from the bundled library. That
+        catches a silent install failure like the Windows STRINGdb one. On
+        macOS the check lives in the existing "Test bundled R runtime" step,
+        without iDEP's `run_app()` call.
+      - **Cache key.** The installed R library is cached between runs, keyed
+        by a hash of `install_packages.R`. That file holds the package list
+        and the snapshot dates, so editing it starts a clean reinstall. iDEP
+        also hashed its `DESCRIPTION` and had a fallback key for app version
+        bumps. ShinyGO has no `DESCRIPTION`, so both are gone. The cache is
+        saved only from `release` (iDEP: `main`). Tag builds can read it only
+        if `release` is the repo's default branch; otherwise they reinstall
+        the packages, which costs time, not money.
+      - **Releases** publish to this repo with the built-in token, instead
+        of iDEP's separate `orditus-llc/idep-desktop` repo and its token.
+      - **Signing.** Windows: unchanged, it signs only on `desktop-v*` tags.
+        macOS: iDEP signed and notarized every build. Here those steps are
+        skipped when `CSC_LINK` isn't set. A tag still runs the certificate
+        step, so a tag without the secrets fails instead of releasing an
+        unsigned DMG.
+      - **Linux:** the HDF5 settings and the `libhdf5-dev` and `libblosc-dev`
+        packages are removed (they were for iDEP's rhdf5filters).
+      - **Login:** the `.env` step is kept. With no login secrets set,
+        `ENTITLEMENT_URL` is empty and login stays off.
+    - **Triggers:** a push to the `release` branch builds unsigned test
+      installers (download them from the run's Artifacts, kept 3 days). A
+      `desktop-v*` tag builds the signed ones and publishes them. The "Run
+      workflow" button (`workflow_dispatch`) only appears for workflows on the
+      default branch, so it works only once `release` is the default.
+    - Then merge `v870` into `release`, install the result on real machines, and check that
+      closing the app ends R (see the dev-only quirk in step 10). An unsigned
+      DMG is blocked by Gatekeeper; run `xattr -cr /Applications/ShinyGO.app`
+      to open it. Adapt `MANUAL_TESTING.md` for ShinyGO.
 
 ### At release
 
@@ -247,9 +289,23 @@ skips them.
   come from whoever holds iDEP's:
   - Apple: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`
   - SSL.com: `ES_USERNAME`, `ES_PASSWORD`, `ES_TOTP_SECRET`, and any other the Windows workflow uses
-- Bump the `version` in `electron/package.json`, run `npm version` in
-  `electron/` (it creates the `desktop-v<version>` tag, see `.npmrc`), and push
-  the tag.
+- **The process** (decided 2026-12-03), so the site and the desktop app
+  always come from the same commit:
+  1. Work on the version branch (`v870`). Set `version` in
+     `electron/package.json` to match the site version (0.87.0 for v870).
+  2. Merge it into `release`. The server deploys `release`, and the push
+     builds test installers on all 3 platforms. Install and check them.
+  3. Tag that commit and push the tag:
+     `git tag desktop-v0.87.0 origin/release && git push origin desktop-v0.87.0`.
+     The workflows refuse a tag that doesn't match `package.json`'s version.
+     They sign the installers and publish them as a GitHub release, and
+     installed apps get the update prompt. (`npm version` in `electron/` also
+     makes a `desktop-v*` tag, see `.npmrc`, but it tags the version branch,
+     which isn't the commit on `release` after a merge.)
+- **One-time setup:** create the `release` branch; point the server at
+  `release` instead of a version branch; optionally make `release` the repo's
+  default branch (Settings → General), which turns on "Run workflow" and lets
+  tag builds reuse the package cache.
 
 ## Open questions
 

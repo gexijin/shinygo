@@ -1,0 +1,331 @@
+name: Build Windows (Electron + R.win)
+
+on:
+  workflow_dispatch:
+
+  # Merging into release (what the server deploys) builds test installers.
+  # A desktop-v* tag on that commit builds the signed ones and publishes them.
+  push:
+    branches:
+      - release
+    tags:
+      - "desktop-v*"
+
+jobs:
+  build:
+    runs-on: windows-2025
+    # 2x billing multiplier.
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set package directory
+        shell: pwsh
+        run: '"PACKAGE_DIR=electron" | Out-File -FilePath $env:GITHUB_ENV -Append'
+
+      - name: Setup Node
+        uses: actions/setup-node@v4    
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ env.PACKAGE_DIR }}/package-lock.json
+
+      # Install npm deps where package.json actually is
+      - name: Install npm deps
+        shell: bash
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: |
+          set -euxo pipefail
+          if [ -f package-lock.json ]; then
+            npm ci || (rm -rf node_modules && npm install --no-fund --no-audit)
+          else
+            npm install --no-fund --no-audit
+          fi
+
+      # Ensure electron-builder is available locally in that same folder
+      - name: Ensure electron-builder present
+        shell: bash
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: |
+          set -euxo pipefail
+          if ! npx --yes --package=electron-builder@26.8.2 --call "echo ok" >/dev/null 2>&1; then
+            npm install -D electron-builder@26.8.2
+          fi
+
+      # electron/package.json's "version" is the single source of truth for
+      # the release version. Release tags (desktop-v*) must match it - running
+      # `npm version` in electron/ keeps the bump, commit, and tag in sync
+      # automatically. This guard fails fast (~10s) if a mismatched tag is
+      # pushed, instead of building and publishing a misnamed installer.
+      - name: Verify tag matches package.json version
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        shell: bash
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: |
+          set -euo pipefail
+          TAG_VER="${GITHUB_REF_NAME#desktop-v}"
+          PKG_VER="$(node -p "require('./package.json').version")"
+          echo "tag version  = $TAG_VER"
+          echo "package.json = $PKG_VER"
+          if [ "$TAG_VER" != "$PKG_VER" ]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' does not match electron/package.json version '$PKG_VER'. Run 'npm version' in electron/ to keep them in sync."
+            exit 1
+          fi
+          echo "Version check OK - building desktop-v$PKG_VER"
+
+      # Write the login config from Actions secrets so it ships in the installer.
+      # None of these secrets exist yet, so ENTITLEMENT_URL is empty and login
+      # stays off. Adding the secrets turns it on (docs/DESKTOP_APP.md).
+      - name: Write electron/.env from secrets
+        shell: bash
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: |
+          cat > .env <<EOF
+          GOOGLE_OAUTH_CLIENT_ID=${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET=${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          ENTITLEMENT_URL=${{ secrets.ENTITLEMENT_URL }}
+          CHECKOUT_URL=${{ secrets.CHECKOUT_URL }}
+          PORTAL_URL=${{ secrets.PORTAL_URL }}
+          EOF
+
+      # R + Rtools (kept as in your config)
+      - name: Setup R (with Rtools)
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.1'
+          rtools-version: '45'
+
+      # Stage a full R runtime into the app folder
+      - name: Stage R.win (mirror R.home into runtime/R.win)
+        shell: pwsh
+        run: |
+          $RHOME = & Rscript -e "cat(R.home())"
+          if (-not $RHOME) { throw "Could not get R.home()" }
+          $dst = Join-Path ${{ env.PACKAGE_DIR }} "runtime\R.win"
+          New-Item -ItemType Directory -Force -Path $dst | Out-Null
+          robocopy "$RHOME" "$dst" /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:2
+          if ($LASTEXITCODE -ge 8) { throw "robocopy failed with code $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
+
+      - name: Resolve bundled paths (debug)
+        shell: pwsh
+        run: |
+          $app     = "${{ env.PACKAGE_DIR }}"
+          $lib     = Join-Path $app "runtime\R.win\library"
+          $rscript = Join-Path $app "runtime\R.win\bin\Rscript.exe"
+          Write-Host "APP:      $app"
+          Write-Host "Rscript:  $rscript"
+          Write-Host "LIB PATH: $lib"
+          if (!(Test-Path $rscript)) { throw "Bundled Rscript.exe not found at $rscript" }
+          if (!(Test-Path $lib))     { New-Item -ItemType Directory -Force -Path $lib | Out-Null }
+
+      # rmarkdown shells out to the pandoc binary; it's not an R package, so
+      # install_packages.R can't fetch it. Ship the official portable build.
+      # See main.js getRuntime() for the matching PATH/RSTUDIO_PANDOC wiring.
+      - name: Stage pandoc
+        shell: pwsh
+        env:
+          PANDOC_VERSION: "3.11"
+        run: |
+          $dest = Join-Path "${{ env.PACKAGE_DIR }}" "runtime\pandoc.win"
+          $tmp = Join-Path $env:TEMP ("pandoc_" + [Guid]::NewGuid())
+          $zip = Join-Path $tmp "pandoc.zip"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/jgm/pandoc/releases/download/$env:PANDOC_VERSION/pandoc-$env:PANDOC_VERSION-windows-x86_64.zip" -OutFile $zip -UseBasicParsing
+          Expand-Archive -Path $zip -DestinationPath $tmp -Force
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item -Force -Path (Join-Path $tmp "pandoc-$env:PANDOC_VERSION\pandoc.exe") -Destination (Join-Path $dest "pandoc.exe")
+          Write-Host "pandoc $env:PANDOC_VERSION ready under $dest"
+
+      # Restores the installed R packages so they are not reinstalled on every
+      # run. The key is install_packages.R's hash: it holds the package list and
+      # the pinned snapshot dates, so editing it means a clean reinstall. There
+      # is no fallback key on purpose; a partial match would ship the old
+      # pinned versions. (iDEP also keys on its DESCRIPTION, which ShinyGO
+      # doesn't have.)
+      - name: Cache bundled R library
+        id: r-lib-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.PACKAGE_DIR }}/runtime/R.win/library
+          key: rlib-windows-x64-R4.5.1-${{ env.ImageOS }}-${{ runner.arch }}-${{ hashFiles('electron/scripts/install_packages.R') }}
+
+      - name: Install R packages via PPM snapshot
+        if: steps.r-lib-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $rscript = Join-Path "${{ env.PACKAGE_DIR }}" "runtime\R.win\bin\Rscript.exe"
+          $lib = (Join-Path "${{ env.PACKAGE_DIR }}" "runtime\R.win\library") -replace '\\','/'
+          $savedPref = $ErrorActionPreference
+          $ErrorActionPreference = "Continue"
+          & $rscript --no-save --no-restore electron/scripts/install_packages.R $lib
+          $ErrorActionPreference = $savedPref
+          if ($LASTEXITCODE -ne 0) { throw "install_packages.R failed with exit code $LASTEXITCODE" }
+
+      # Explicit save rather than the post-job one: on macOS the "Reclaim
+      # staging space" step deletes runtime/ before the job ends.
+      - name: Save bundled R library cache
+        # Only release writes. Release runs reuse it; tag runs can read it only
+        # if release is the repo's default branch, otherwise they reinstall.
+        if: steps.r-lib-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/release'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.PACKAGE_DIR }}/runtime/R.win/library
+          key: ${{ steps.r-lib-cache.outputs.cache-primary-key }}
+
+      # Copies global.R, ui.R, server.R, R/, www/ and the two .html files into
+      # electron/app/ (scripts/stage_app.js). Replaces iDEP's R package build:
+      # ShinyGO is a plain Shiny app folder, not an R package.
+      - name: Stage ShinyGO app into electron/app
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npm run stage
+
+      # Fails the build if a package didn't install. On Windows STRINGdb once
+      # failed to install without any error, so this loads each one.
+      # .libPaths(.Library) leaves only the bundled library, so a copy in the
+      # runner's own R library can't make it pass.
+      - name: Verify required pkgs in bundled lib
+        run: |
+          & "$env:PACKAGE_DIR\runtime\R.win\bin\Rscript.exe" --vanilla -e ".libPaths(.Library); for (p in c('shiny','plotly','RSQLite','igraph','visNetwork','AnnotationDbi','KEGGREST','KEGGgraph','STRINGdb')) { if (!requireNamespace(p, quietly = TRUE)) stop('package not loadable: ', p); cat('OK', p, '\n') }"
+
+      - name: Build Windows installer
+        env:
+          CI: "true"
+        working-directory: ${{ env.PACKAGE_DIR }}
+        run: npx electron-builder --win --x64 --publish=never
+
+      # ---- Code signing (SSL.com eSigner, cloud) ----
+      # Only runs on release tags. Each signing consumes one of the account's
+      # prepaid signings, so workflow_dispatch test builds stay unsigned.
+      # We sign ONLY the finished NSIS installer, never the packaged files:
+      # the bundled R runtime is hundreds of .exe/.dll files and per-file
+      # signing would exhaust the signing quota in a single build.
+      - name: Locate installer for signing
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe = Get-ChildItem "${{ env.PACKAGE_DIR }}\dist\*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "No installer found in dist/" }
+          "INSTALLER_PATH=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "INSTALLER_PATH = $($exe.FullName)"
+
+      # eSigner CKA installs as a Windows Key Service Provider, so the standard
+      # signtool.exe can use our SSL.com cloud key. signtool hashes the file
+      # locally and sends only the hash - the installer (~1-2 GB, it bundles the
+      # R runtime) is never uploaded. CodeSignTool is NOT usable here: it tops
+      # out at a 200 MB file size.
+      #
+      # NOTE: these steps use `shell: powershell`, NOT the pwsh default set at the
+      # top of this file. Windows PowerShell is required - pwsh breaks the
+      # Cert:\CurrentUser\My -CodeSigningCert lookup that signing depends on.
+      - name: Install and configure eSigner CKA
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        shell: powershell
+        env:
+          INSTALL_DIR: C:\Users\runneradmin\eSignerCKA
+          MASTER_KEY_FILE: C:\Users\runneradmin\eSignerCKA\master.key
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+        run: |
+          $ErrorActionPreference='Stop'
+          Invoke-WebRequest -OutFile eSigner_CKA_Setup.zip `
+            "https://github.com/SSLcom/eSignerCKA/releases/download/v1.0.8/SSL.COM-eSigner-CKA_1.0.8.zip"
+          Expand-Archive -Force eSigner_CKA_Setup.zip
+          Remove-Item eSigner_CKA_Setup.zip
+          Move-Item -Destination "eSigner_CKA_Installer.exe" -Path "eSigner_CKA_*\*.exe"
+          Start-Process "eSigner_CKA_Installer.exe" `
+            -ArgumentList "/CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /DIR=`"$env:INSTALL_DIR`"" -Wait
+
+          # Register the eSigner KSP with Windows. Without this, signtool finds
+          # the certificate but cannot reach the cloud-held private key and fails
+          # with "After Private Key filter, 0 certs were left".
+          # SSL.com's interactive installer completes this via a mandatory reboot,
+          # which CI never performs, so it must be done explicitly. Their CI/CD
+          # guide omits these two calls; their sample workflow includes them.
+          # Do not add the vc_redist calls from that sample: those binaries live
+          # in SSL.com's repo, not the release zip, and windows-latest already
+          # ships the VC++ 2022 runtimes.
+          $ksp = Join-Path $env:INSTALL_DIR "RegisterKSP.exe"
+          $csp = Join-Path $env:INSTALL_DIR "eSignerCSP.Config.exe"
+          if (-not (Test-Path $ksp)) { throw "RegisterKSP.exe not found in $env:INSTALL_DIR" }
+          & $ksp | Out-Null
+          if (Test-Path $csp) { & $csp | Out-Null }
+
+          # Silence the CKA logger so account credentials never reach the build log.
+          $log = "$env:INSTALL_DIR\log4net.config"
+          if (Test-Path $log) {
+            $c = Get-Content $log
+            $c[0] = '<log4net threshold="OFF">'
+            $c | Set-Content $log
+          }
+          # -mode is 'product' (not 'production'). -r is undocumented by SSL.com but
+          # appears in every official and production example; copied as-is.
+          & "$env:INSTALL_DIR\eSignerCKATool.exe" config -mode "product" `
+            -user "$env:ES_USERNAME" -pass "$env:ES_PASSWORD" `
+            -totp "$env:ES_TOTP_SECRET" -key "$env:MASTER_KEY_FILE" -r
+          # Check these explicitly. Without the guards a failed config or load
+          # sails past silently and the build dies later at the signing step
+          # with a misleading "No code signing cert in store".
+          if ($LASTEXITCODE -ne 0) { throw "CKA config failed ($LASTEXITCODE) - check ES_* credentials and TOTP secret" }
+          & "$env:INSTALL_DIR\eSignerCKATool.exe" unload
+          & "$env:INSTALL_DIR\eSignerCKATool.exe" load
+          if ($LASTEXITCODE -ne 0) { throw "CKA load failed ($LASTEXITCODE)" }
+
+      - name: Sign installer with signtool via CKA
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          # CKA has loaded the cloud cert into the user store. Take the first one -
+          # do NOT filter on subject matching "Esigner" as SSL.com's own sample does:
+          # that only matches sandbox certs, and a real cert carries the org name,
+          # so the filter silently yields an empty thumbprint.
+          $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Select-Object -First 1
+          if (-not $cert) { throw "No code signing cert in store - CKA load failed" }
+          Write-Host "Signing with: $($cert.Subject)"
+          $signtool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          if (-not $signtool) { throw "signtool.exe not found on runner" }
+          & $signtool sign /debug /fd sha256 /tr http://ts.ssl.com /td sha256 `
+            /sha1 $cert.Thumbprint $env:INSTALLER_PATH
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed with exit code $LASTEXITCODE" }
+
+      # Confirm the signature actually took. Get-AuthenticodeSignature is built
+      # into PowerShell, so this needs nothing extra on PATH.
+      - name: Verify signature
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        shell: powershell
+        run: |
+          $sig = Get-AuthenticodeSignature $env:INSTALLER_PATH
+          Write-Host "Status: $($sig.Status)"
+          Write-Host "Signer: $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { throw "Signature not valid: $($sig.Status)" }
+
+      # continue-on-error: a full storage quota must not discard a finished build.
+      - name: Upload dist artifacts
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-installer
+          path: ${{ env.PACKAGE_DIR }}/dist/*.exe
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Publish to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.PACKAGE_DIR }}/dist/*.exe
+          fail_on_unmatched_files: true
+          
