@@ -1,132 +1,112 @@
-# iDEP Desktop — Manual Test Script (sign-in & billing)
+# ShinyGO Desktop — Manual Test Checklist
 
-Last validated: **1.0.9**, plus the **1.0.10** offline-guard fix (FLOW 5) and the
-"Sending you to Stripe…" spinner (FLOWS 2 & 7).
+Run this on every platform before tagging a release (`desktop-v*`). Each step
+says what to **DO** and what you should **SEE**. If every `✅ EXPECT` matches,
+the platform passes. A `❌ FAIL` line calls out a specific wrong behavior to
+watch for.
 
-## Why this file exists
-The desktop sign-in + Stripe billing flow has a lot of moving parts and edge cases
-that are easy to forget after a few weeks. This walks the **whole user lifecycle**
-as a handful of "strings of actions." Run a flow top-to-bottom; each step says what
-to **DO** and what you should **SEE**. If every `✅ EXPECT` matches, that flow passes. A `❌ FAIL` line (where present) calls out the specific wrong behavior to watch for.
+Login is off, so there are no sign-in or billing flows yet. When login is
+turned on (docs/DESKTOP_APP.md, "Turning login on later"), add flows adapted
+from iDEP Desktop's `electron/MANUAL_TESTING.md`.
 
----
-
-## Read this first — the 4 things that confuse everyone
-
-1. **Entitlement = app access.** A signed token cached in your `userData` folder, valid ~24h. It's what lets you *open iDEP*. Works **offline** within that window.
-2. **Refresh token (`google-refresh.bin`) = billing logins only.** It mints a fresh Google login when you click **Manage Subscription**. Deleting it does **NOT** lock you out of the app — it only forces a re-login the next time you manage billing.
-3. **Manage Subscription routing:** **Pro / trialing → Stripe Portal** (manage / cancel).
-   **Free → Stripe Checkout** (start paying).
-4. **Account rule:** you can only re-authenticate the account you're **already** signed in as. To switch accounts the ONLY way is **Sign Out → Sign In**.
-
-## Setup helpers
-- **Find the credential files:**
-  - Windows: `C:\Users\<user>\AppData\Roaming\idepGolem`
-  - Linux: `~/.config/idepGolem`
-  You want `google-refresh.bin` and `entitlement.bin`.
-- **"Delete the refresh token"** below always means: delete `google-refresh.bin`.
-- **Test card** (Stripe test mode): `4242 4242 4242 4242`, any future expiry, any CVC/ZIP.
-- Use a machine signed into **two** Google accounts for the account-switch flows.
+Last run: **0.87.0**, Linux (Ubuntu 24.04 in WSL) and Windows (x64).
 
 ---
 
-## FLOW 1 — An update keeps you signed in — ✅ Verified 1.0.9
-**Why:** installing a new version must NOT log the user out.
-1. DO: Install the new version over the old one.
-2. DO: Open iDEP. ✅ EXPECT: opens straight to the app, **no** Google login.
-3. DO: Account → Manage Subscription. ✅ EXPECT: goes to Stripe with no login prompt.
+## Setup
 
-## FLOW 2 — Manage Subscription round trip (Pro user) — ✅ Verified 1.0.10
-**Why:** the happy path, and that the browser returns to our page.
-1. DO: Account → Manage Subscription. ✅ EXPECT: a small **"Sending you to Stripe…"** spinner appears, then the Stripe billing **Portal** opens in your browser.
-2. DO: In the browser, click Back / finish. ✅ EXPECT: lands on the **orditus.com/idep-return** page.
+- **Get the installers:** from the Actions run for the commit on `release`
+  (Artifacts, kept 3 days), or from the GitHub release.
+- **Logs:** the app writes `shinygo-electron.log` in the system temp folder:
+  - Windows: `%TEMP%\shinygo-electron.log`
+  - macOS: `$TMPDIR/shinygo-electron.log`
+  - Linux: `/tmp/shinygo-electron.log` (when started from a terminal, R's
+    output also prints there)
+- **Data folder:** the log's `DATA_PARENT = ...` line shows where data115 and
+  the species databases are saved. An installed app always uses a `shinygo`
+  folder in the per-user app data folder (Windows: under `%APPDATA%`; macOS:
+  `~/Library/Application Support`; Linux: `~/.config`). Only a dev run
+  (`npm start`) puts it next to where it was started.
+- **Fresh start:** to test a first launch again, close the app and delete the
+  data folder.
 
-## FLOW 3 — Silent login is gone, you pick the RIGHT account — ✅ Verified 1.0.9
-**Why:** if the refresh token is missing, we re-login the *current* account with a
-pinned popup — and the app itself is never locked.
-- SETUP: Close iDEP. Delete the refresh token `google-refresh.bin`.
-1. DO: Open iDEP. ✅ EXPECT: app opens normally (no login — entitlement cache still valid).
-2. DO: Manage Subscription. ✅ EXPECT: Google popup, already showing your signed-in account.
-3. DO: Pick that account. ✅ EXPECT: continues to Stripe and works.
+---
 
-## FLOW 4 — The WRONG account is refused (the important guard) — ✅ Verified 1.0.9
-**Why:** you must NOT be able to switch accounts mid-session — that could open billing for the wrong person. Switching is only allowed via Sign Out → Sign In.
-- SETUP: With iDEP open, delete the refresh token `google-refresh.bin`.
-1. DO: Manage Subscription. ✅ EXPECT: Google popup.
-2. DO: Pick a **different** account (e.g. a secondary). ✅ EXPECT: a **"Wrong Account"** message telling you to Sign Out then Sign In. **Nothing opens.**
-3. DO: Account → Sign Out. ✅ EXPECT: app restarts to login.
-4. DO: Sign in with that other account, then Manage Subscription. ✅ EXPECT: works for it.
+## 1. Install
 
-## FLOW 5 — Offline (the 1.0.10 fix lives here) — ✅ Verified 1.0.10
-**Why:** (a) using the app shouldn't need internet within the 24h cache window (unless they want to pull down Annotation Data);
-(b) clicking Manage Subscription offline must fail fast, not freeze the button.
-- SETUP: Delete the refresh token `google-refresh.bin`. Turn **OFF** internet.
-1. DO: Open iDEP. ✅ EXPECT: app opens and works (cached entitlement — this is the
-   normal cache path, not "grace" period which only fires when both cache has expired AND can't reach GCP servers).
-2. DO: Manage Subscription. ✅ EXPECT (1.0.10): an instant **"Connection Problem"** message, and the button still works afterward. ❌ FAIL (this was the 1.0.9 bug): the button does nothing / stays dead for ~5 min.
-3. DO: Turn internet back ON, click Manage Subscription. ✅ EXPECT: works again immediately.
+- **Windows:** run the `.exe`. On an unsigned test build, SmartScreen warns:
+  click **More info → Run anyway**. ✅ EXPECT: installs and adds a Start menu
+  entry. On a signed release build: ✅ EXPECT: no "unknown publisher" warning.
+- **macOS:** open the `.dmg` and drag ShinyGO to Applications. On an unsigned
+  test build, first run `xattr -cr /Applications/ShinyGO.app`. On a signed
+  release build: ✅ EXPECT: opens with no Gatekeeper warning and no `xattr`.
+  Test on a Mac **without R installed** at least once, to prove the app uses
+  its own bundled R.
+- **Linux:** `sudo apt install ./shinygo-*.deb`. ✅ EXPECT: apt installs the
+  system libraries the app needs. ❌ FAIL: on launch, an error like
+  `error while loading shared libraries: libXXX.so` (a library missing from
+  `build.deb.depends` in `electron/package.json`; see docs/DESKTOP_APP.md,
+  "Linux: system libraries in the `.deb`").
 
-## FLOW 6 — End-of-term cancel keeps you Pro; immediate cancel drops you to Free — ✅ Step 1 Verified 1.0.9 · ⬜ Step 2 NOT verified
-**Why:** 
-A cancel **at period end** leaves Stripe reporting `trialing` until the trial-end date, so you stay on the Portal until the term actually ends — NOT dropped to Checkout early. An **immediate** cancel flips the status to `canceled` (not a Pro status) → Free → Checkout.
-- SETUP: cancel **at end of period** (the default) so status stays `trialing`. Keep iDEP open.
-1. DO: Manage Subscription. ✅ EXPECT: Stripe **Portal** (still `trialing` = Pro). ❌ FAIL: it sends you to Checkout (would mean the scheduled cancel dropped you early).
-2. ⬜ **NOT VERIFIED** (inferred from the live tier re-fetch; you only confirmed Checkout via *restart* in FLOW 7, never same-session). DO: In the Stripe **Dashboard**, cancel **immediately** (status → `canceled`), then click Manage Subscription again (no restart — tier is re-fetched live each click). ✅ EXPECT: Stripe **Checkout** (Free now — same as once the trial ends naturally).
+## 2. First launch
 
-## FLOW 7 — Free user pays and becomes Pro (the full money path) — ✅ Verified 1.0.10
-**Why:** the free → Checkout → pay → Pro → Portal lifecycle.
-- SETUP: Make sure your Stripe subscription is fully canceled/ended so you are **Free**.
-1. DO: Restart iDEP. ✅ EXPECT: you can still log in (free tier is allowed; build is above the minimum gating version).
-2. DO: Manage Subscription. ✅ EXPECT: the **"Sending you to Stripe…"** spinner, then Stripe **Checkout** (NOT Portal — you're free).
-3. DO: Enter the test card, submit. ✅ EXPECT: approved, browser redirects to **idep-return**.
-4. DO: Back in iDEP, Manage Subscription again. ✅ EXPECT: now Stripe **Portal** (Pro again).
+1. DO: Open ShinyGO. ✅ EXPECT: the splash screen shows the right version.
+2. ✅ EXPECT: the first launch downloads data115 (the log shows `First launch:
+   downloading ... data115.tar.gz`), then ShinyGO's main page loads.
+   ❌ FAIL: "Server terminated" or "R exited with code ..." (check the log).
 
-## FLOW 8 — Small stuff that should "just work" — ✅ Verified 1.0.9
-1. DO: Click Manage Subscription **twice, fast**. ✅ EXPECT: only ONE browser window/popup.
-2. DO: Launch iDEP normally. ✅ EXPECT: **no** "Load Error" dialog.
-3. DO: Start any app that grabs **port 7777**, then launch iDEP. ✅ EXPECT: iDEP still loads
-   fine (it auto-picks another free port).
-   - NOTE: if 7777 is already held by a leftover iDEP/R process from a previous crash,
-     kill that first — otherwise you're testing the wrong thing.
+## 3. Second launch
 
-## FLOW 9 — Sign Out can't be faked when a credential file is locked — ✅ Verified 1.0.10
-**Why:** if a credential file can't be deleted (locked / in use), iDEP must NOT pretend
-sign-out worked and relaunch you straight back into the same account. It must say it failed.
-- SETUP: iDEP open, signed in. lock **one** credential file (entitlement.bin or google-refresh.bin) so it can't be deleted (locking one is enough — `clearCredentials` fails if *either* file can't be removed).
+1. DO: Close and reopen ShinyGO. ✅ EXPECT: no download (the log shows
+   `Database found: .../data115/demo/orgInfo.db`), and it loads faster.
 
-  **Windows** — most reliable (PowerShell; leave  OPEN):
-  ```
-  $f = [System.IO.File]::Open("<path to entitlement.bin>", 'Open', 'Read', 'None')
-  ```
+## 4. Species databases
 
-  **Linux** — ⚠️ a read-only *file* can still be deleted on Linux Use the immutable
-  flag instead (needs `sudo`):
-  ```
-  sudo chattr +i "<path to entitlement.bin>"
-  ```
-1. DO: Account → Sign Out → confirm. ✅ EXPECT: a **"Sign Out Failed"** dialog that mentions
-   a locked credential file and points to **info@orditus.com**. The app does **NOT** relaunch.
-   ❌ FAIL: the app relaunches and silently signs you back in as if sign-out worked.
-2. DO: Release the lock —
-   - Windows: `$f.Close()` in PowerShell.
-   - Linux: `sudo chattr -i "<path>"`.
-3. DO: Account → Sign Out → confirm again. ✅ EXPECT: normal sign-out — app relaunches
-   to the login screen.
+1. DO: Pick a species other than the demo (e.g. human), paste a gene list and
+   submit. ✅ EXPECT: a spinner while that species' database downloads, then
+   results.
+2. DO: Pick a second species (e.g. mouse). ✅ EXPECT: it downloads separately.
+3. DO: Go back to the first species. ✅ EXPECT: no download, results right
+   away.
 
-## FLOW 10 — Force-upgrade gate for Free tier — ✅ Verified 1.0.10
-**Why:** with `FREE_TIER_POLICY=update`, a **Free** user on a build older than the gated minimum
-must hit the "Update Required" dialog at startup — not silently get in, not go to Checkout. This
-is the `update_required` path.
-- WHICH VARIABLE: it's **not** a policy swap. Keep `FREE_TIER_POLICY=update` and **raise
-  `FREE_GATING_MIN_VERSION` above your installed build** (e.g. `99.0.0`) in
-  `idep-functions/functions/.env.idep-496415`, then **redeploy** the function. You must be on the
-  **Free** tier (sub canceled/ended) — Pro/trialing users are never gated.
-- ⚠️ This edits **live prod config**. Change it, test fast, then **REVERT** `FREE_GATING_MIN_VERSION`
-  to the real value (`0.0.8`) and redeploy.
-1. DO: Restart iDEP (Free tier, build < the new min). ✅ EXPECT: at startup, an **"Update Required"**
-   dialog with three buttons — **Update / Upgrade to Pro / Quit**. iDEP does NOT launch.
-   ❌ FAIL: the app opens normally, or sends you straight to Checkout.
-2. DO: Click **Update**. ✅ EXPECT: the releases/download page opens in your browser, then iDEP closes.
-3. DO: Reopen, click **Upgrade to Pro**. ✅ EXPECT: Stripe **Checkout** opens, then iDEP closes.
-4. DO: Reopen, click **Quit**. ✅ EXPECT: iDEP just closes.
-- CLEANUP: set `FREE_GATING_MIN_VERSION` back to `0.0.8`, redeploy, and confirm a normal Free launch works again.
+## 5. Every tab
+
+With human, then mouse:
+1. DO: Open each tab: enrichment, tree, network, KEGG, STRING, and the rest.
+   ✅ EXPECT: each one renders. KEGG and STRING call outside services, so they
+   need internet.
+
+## 6. Updating keeps your data
+
+0. ✅ EXPECT: the log's `DATA_PARENT` is in the per-user app data folder, not
+   in the install folder. ❌ FAIL (the bug fixed before 0.87.0's release):
+   Windows showing `...\AppData\Local\Programs\shinygo\shinygo`.
+1. DO: With an older version installed and a species already downloaded,
+   install the new version over it.
+2. DO: Open ShinyGO. ✅ EXPECT: no data115 download, and the species you used
+   before loads without downloading again. ❌ FAIL: the update wiped the data
+   folder and everything downloads again.
+3. ✅ EXPECT: the splash shows the new version.
+
+## 7. Update prompt
+
+1. DO: With an older version installed, open it after a newer release is
+   published. ✅ EXPECT: a prompt about the new version that opens the
+   releases page.
+
+## 8. Port 7777 already in use
+
+1. DO: Start something on port 7777 (e.g. `python -m http.server 7777`), then
+   open ShinyGO. ✅ EXPECT: it still loads (the log shows it picked another
+   port). If 7777 is held by a leftover R from a previous run, kill that first,
+   otherwise you're testing the wrong thing.
+
+## 9. Offline
+
+1. DO: With data115 and one species already downloaded, turn off internet and
+   open ShinyGO. ✅ EXPECT: the app opens and enrichment works for that
+   species.
+2. DO: Pick a species that isn't downloaded. ✅ EXPECT: a clear message that
+   the download failed, with a retry option. ❌ FAIL: the app freezes or
+   crashes.
+3. ✅ EXPECT: KEGG and STRING fail gracefully, since they need internet.

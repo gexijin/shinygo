@@ -966,9 +966,13 @@ async function createWindow() {
   // see the "renamed orgInfo.db" bug report. Desktop always computes its own
   // location; IDEP_DATA_DIR/IDEP_DATABASE are still set (further below) FOR
   // the spawned R process, just never read back FROM the host environment.
+  // ShinyGO: installed apps always use the per-user data folder. The Windows
+  // Start menu launches from the install folder, which an update replaces, so
+  // a cwd-based folder lost every download on update. Only dev runs
+  // (`npm start`) keep the data next to where they were started.
   const LAUNCH_DIR = process.cwd();
   let DATA_PARENT;
-  if (LAUNCH_DIR && LAUNCH_DIR !== '/' && isWritableDir(LAUNCH_DIR)) DATA_PARENT = path.join(LAUNCH_DIR, 'shinygo');
+  if (!app.isPackaged && LAUNCH_DIR && LAUNCH_DIR !== '/' && isWritableDir(LAUNCH_DIR)) DATA_PARENT = path.join(LAUNCH_DIR, 'shinygo');
   else DATA_PARENT = path.join(app.getPath('userData'), 'shinygo');
   try {
     fs.mkdirSync(DATA_PARENT, { recursive: true });
