@@ -133,6 +133,45 @@ skips them.
 - Tested: STRINGdb 2.20.0 installed this way loads fine on Windows. The full
   install with the change still has to be run (step 10).
 
+### Linux: system libraries in the `.deb`
+
+**Problem (found 2026-12-03, first CI `.deb` on Ubuntu 24.04 in WSL):** the
+app wouldn't start. First Electron failed with `libasound.so.2: cannot open
+shared object file`. After installing that by hand, R exited with code 127:
+`libblas.so.3: cannot open shared object file`.
+
+**Cause:** the `.deb` declares which Ubuntu packages it needs, and apt
+installs them with it. electron-builder's default list (`libgtk-3-0`,
+`libnss3`, …) leaves out two that Electron needs, the sound library and
+`libgbm1`. It also knows nothing about the bundled R, which is Posit's R
+build and links to system libraries. The CI runner already has all of them,
+so the build passed. Most Ubuntu desktops have the sound library, but few
+have R's. iDEP's `package.json` has no `deb` section either, so its Linux
+installer likely has the same gap.
+
+**Fix:** a `build.deb.depends` list in `electron/package.json`: the default
+list, plus the missing libraries. R's libraries came from checking every
+program and library in the installed runtime for missing links:
+
+```bash
+R=/opt/ShinyGO/resources/runtime/R.linux
+find $R -type f \( -name '*.so*' -o -path '*/bin/exec/R' \) \
+  -exec env LD_LIBRARY_PATH=$R/lib ldd {} + 2>/dev/null | grep 'not found' | sort -u
+```
+
+| Missing | Package added | Used by |
+|---|---|---|
+| `libasound.so.2` | `libasound2t64 \| libasound2` | Electron (renamed in Ubuntu 24.04, hence either) |
+| (common Electron need) | `libgbm1` | Electron graphics |
+| `libblas.so.3`, `liblapack.so.3` | `libblas3`, `liblapack3` | R's math routines |
+| `libgomp.so.1` | `libgomp1` | R and packages (OpenMP) |
+| `libglpk.so.40` | `libglpk40` | igraph |
+| `libtcl8.6.so`, `libtk8.6.so` | `libtcl8.6`, `libtk8.6` | R's tcltk package (unused by ShinyGO, but cheap) |
+
+The check only finds what that WSL system lacked. A different minimal system
+could lack more; rerun the check after an install to find out. The R inside
+is Posit's Ubuntu 24.04 build, so the `.deb` targets Ubuntu 24.04.
+
 ## What changed from iDEP's `electron/`
 
 - **Names:** `package.json` (`shinygo-desktop`, `com.shinygo.app`, product
@@ -237,7 +276,10 @@ skips them.
       limited to dev runs, and `main.js` is left unchanged. To clear it, close
       iDEP Desktop first if it is open, then run in PowerShell:
       `Get-Process Rscript -ErrorAction SilentlyContinue | Stop-Process -Force`.
-      Re-check with the packaged ShinyGO installer in step 11.
+      **Re-checked 2026-12-03 with the installed ShinyGO from CI:** after
+      closing, `Get-Process Rscript` (Windows) and `pgrep -a Rscript` (Linux)
+      showed nothing. So it doesn't affect users. Closing stops R is now
+      step 6 of `electron/MANUAL_TESTING.md`.
 11. **CI workflows.** They live in this public repo (decided 2026-12-03 with
     Orditus: all desktop code is public here).
     - **Written (2026-12-03):** `.github/workflows/build-electron-{linux,mac,windows}.yml`,
@@ -278,6 +320,16 @@ skips them.
       `desktop-v*` tag builds the signed ones and publishes them. The "Run
       workflow" button (`workflow_dispatch`) only appears for workflows on the
       default branch, so it works only once `release` is the default.
+    - **First CI run (2026-12-03):** all 3 builds passed (Windows 6 min,
+      Linux 14 min, macOS 20 min; ~185 packages each).
+      - **Linux:** tested on Ubuntu 24.04 in WSL on an x64 laptop. It first
+        failed on missing system libraries (fixed, see
+        [Linux: system libraries in the `.deb`](#linux-system-libraries-in-the-deb)).
+        With them installed: the first-launch download worked, the second
+        launch skipped it, and human and mouse worked in every tab including
+        KEGG and STRING.
+      - **Windows:** tested on an x64 laptop (native, no emulation).
+      - **macOS:** not yet tested (the coworker's Mac, 2026-12-04).
     - Then merge `v870` into `release`, install the result on real machines, and check that
       closing the app ends R (see the dev-only quirk in step 10). An unsigned
       DMG is blocked by Gatekeeper; run `xattr -cr /Applications/ShinyGO.app`
