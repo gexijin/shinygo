@@ -1,0 +1,109 @@
+{
+  "name": "idepGolem",
+  "version": "2.6.0",
+  "description": "Desktop App for iDEP",
+  "private": true,
+  "main": "main.js",
+  "author": {
+    "name": "Xijin Ge",
+    "email": "gexijin@gmail.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/orditus-llc/idep-enterprise.git"
+  },
+  "license": "CC-BY-NC-3.0",
+  "scripts": {
+    "start": "electron .",
+    "dev": "cross-env IDEP_APP=dev electron .",
+    "dist": "electron-builder --publish=never"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "fs-extra": "^11.2.0",
+    "jose": "^4.15.9",
+    "tar": "^6.2.1",
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "@electron/notarize": "^2.5.0",
+    "cross-env": "^7.0.3",
+    "electron": "39.8.4",
+    "electron-builder": "^26.8.2"
+  },
+  "build": {
+    "appId": "com.idepgolem.app",
+    "productName": "iDEP",
+    "asar": false,
+    "compression": "maximum",
+    "files": [
+      "main.js",
+      "updater.js",
+      "auth.js",
+      "auth-integration.js",
+      "cache.js",
+      "entitlement.js",
+      "hmac.js",
+      "shiny-relay-host.js",
+      "shiny-relay.js",
+      ".env",
+      "bootstrap.R",
+      "splash.html",
+      "keys/**",
+      "renderer/**",
+      "preload/**",
+      "package.json",
+      "node_modules/**",
+      "data/**"
+    ],
+    "extraResources": [
+      {
+        "from": "resources",
+        "to": "."
+      },
+      {
+        "from": "runtime",
+        "to": "runtime"
+      },
+      {
+        "from": "app",
+        "to": "app"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "${productName}-${version}-win-${arch}.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.education",
+      "target": [
+        "dmg"
+      ],
+      "icon": "build/icon-mac.png",
+      "artifactName": "${productName}-${version}-mac-${arch}.${ext}",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "entitlements.mac.plist",
+      "entitlementsInherit": "entitlements.mac.inherit.plist",
+      "notarize": false
+    },
+    "linux": {
+      "target": [
+        "deb"
+      ],
+      "category": "Science",
+      "artifactName": "idep-${version}-linux-${arch}.${ext}",
+      "maintainer": "Xijin Ge <gexijin@gmail.com>"
+    },
+    "nsis": {
+      "oneClick": true
+    }
+  }
+}
