@@ -16,8 +16,8 @@ demo_ver <- Sys.getenv("IDEP_DATA_VER", unset = "data115")
 
 # Phase 2d/2e: HMAC secret for the Electron → Shiny handshake.
 # Empty when launched outside Electron OR in dev mode (IDEP_APP=dev).
-# Stored as an R option for an R-side token check. ShinyGO has none yet (login
-# is off); add it with login. See docs/DESKTOP_APP.md.
+# Stored as an R option for the token check in R/auth_helpers.R, which only
+# runs when it is set (login on). See docs/DESKTOP_APP.md.
 shiny_hmac_secret <- Sys.getenv("SHINY_HMAC_SECRET", unset = "")
 options(idep.shiny_hmac_secret = shiny_hmac_secret)
 if (nzchar(shiny_hmac_secret)) {

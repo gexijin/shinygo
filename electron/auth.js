@@ -67,7 +67,7 @@ function startLoopbackServer({ expectedState, timeoutMs = 5 * 60 * 1000 } = {}) 
           respond('<h1>Sign-in failed</h1><p>No code received.</p>');
           rejectCb(new Error('No code in callback'));
         } else {
-          respond('<h1>Signed in</h1><p>You may close this tab and return to iDEP.</p>');
+          respond('<h1>Signed in</h1><p>You may close this tab and return to ShinyGO.</p>');
           resolveCb(code);
         }
 

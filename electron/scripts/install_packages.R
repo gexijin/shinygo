@@ -83,6 +83,8 @@ shinygo_pkgs <- c(
   # used only by the desktop's species download (ensure_species_db() in
   # R/app_data.R): disk-space check and unpacking. curl comes in as a dependency.
   "ps", "R.utils",
+  # desktop login only: checks the token from the app (R/auth_helpers.R)
+  "jose",
   # Bioconductor
   "KEGGREST", "KEGGgraph", "AnnotationDbi", "STRINGdb"
 )

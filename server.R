@@ -15,6 +15,21 @@
 # ----------------------------------------------------------------------------
 
 server <- function(input, output, session) {
+  # Desktop login: with login on, refuse sessions without a valid token from
+  # the desktop app (R/auth_helpers.R). The website has no key and skips this.
+  if (nzchar(getOption("idep.shiny_hmac_secret", ""))) {
+    session$userData$identity <- shiny_identity_from_session(session)
+    if (is.null(session$userData$identity)) {
+      shiny::showModal(shiny::modalDialog(
+        title = "Access denied",
+        "This ShinyGO server only accepts connections from the ShinyGO desktop app.",
+        footer = NULL, easyClose = FALSE
+      ))
+      session$close()
+      return(invisible(NULL))
+    }
+  }
+
   # Setup ---------------------------------------------------------------------
   load_app_data() # database data shared by all sessions; only the first loads it
 

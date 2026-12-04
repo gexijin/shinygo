@@ -195,7 +195,7 @@ jobs:
       # runner's own R library can't make it pass.
       - name: Verify required pkgs in bundled lib
         run: |
-          & "$env:PACKAGE_DIR\runtime\R.win\bin\Rscript.exe" --vanilla -e ".libPaths(.Library); for (p in c('shiny','plotly','RSQLite','igraph','visNetwork','AnnotationDbi','KEGGREST','KEGGgraph','STRINGdb')) { if (!requireNamespace(p, quietly = TRUE)) stop('package not loadable: ', p); cat('OK', p, '\n') }"
+          & "$env:PACKAGE_DIR\runtime\R.win\bin\Rscript.exe" --vanilla -e ".libPaths(.Library); for (p in c('shiny','plotly','RSQLite','igraph','visNetwork','AnnotationDbi','KEGGREST','KEGGgraph','STRINGdb','jose')) { if (!requireNamespace(p, quietly = TRUE)) stop('package not loadable: ', p); cat('OK', p, '\n') }"
 
       - name: Build Windows installer
         env:

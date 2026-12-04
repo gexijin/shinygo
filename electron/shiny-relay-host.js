@@ -27,7 +27,7 @@ function relayWebPreferences() {
 function startShinyRelay() {
   if (relayProc) return relayProc;
   const proc = utilityProcess.fork(path.join(__dirname, 'shiny-relay.js'), [], {
-    serviceName: 'iDEP Shiny relay',
+    serviceName: 'ShinyGO Shiny relay',
     stdio: 'pipe',
   });
   relayProc = proc;
