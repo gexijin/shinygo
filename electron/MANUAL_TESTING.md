@@ -76,7 +76,19 @@ With human, then mouse:
    ✅ EXPECT: each one renders. KEGG and STRING call outside services, so they
    need internet.
 
-## 6. Updating keeps your data
+## 6. Closing stops R
+
+1. DO: Close the window (the X button). Repeat a few times, including once
+   **while the app is still loading**.
+2. DO: Check for a leftover R process:
+   - Windows (PowerShell): `Get-Process Rscript -ErrorAction SilentlyContinue`
+   - macOS: `pgrep -l R` · Linux: `pgrep -a Rscript`
+   ✅ EXPECT: nothing is printed. ❌ FAIL: an R process still running. On
+   Windows it locks the install folder, and the next update fails with
+   "Failed to uninstall old application files: 2". (Close iDEP Desktop first
+   if it is open; its R would show up too.)
+
+## 7. Updating keeps your data
 
 0. ✅ EXPECT: the log's `DATA_PARENT` is in the per-user app data folder, not
    in the install folder. ❌ FAIL (the bug fixed before 0.87.0's release):
@@ -88,20 +100,20 @@ With human, then mouse:
    folder and everything downloads again.
 3. ✅ EXPECT: the splash shows the new version.
 
-## 7. Update prompt
+## 8. Update prompt
 
 1. DO: With an older version installed, open it after a newer release is
    published. ✅ EXPECT: a prompt about the new version that opens the
    releases page.
 
-## 8. Port 7777 already in use
+## 9. Port 7777 already in use
 
 1. DO: Start something on port 7777 (e.g. `python -m http.server 7777`), then
    open ShinyGO. ✅ EXPECT: it still loads (the log shows it picked another
    port). If 7777 is held by a leftover R from a previous run, kill that first,
    otherwise you're testing the wrong thing.
 
-## 9. Offline
+## 10. Offline
 
 1. DO: With data115 and one species already downloaded, turn off internet and
    open ShinyGO. ✅ EXPECT: the app opens and enrichment works for that
