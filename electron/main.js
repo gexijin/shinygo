@@ -2,7 +2,7 @@
 const { app, BrowserWindow, dialog, Menu, powerMonitor, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const net = require('net');
 const { checkForUpdates } = require('./updater');
 // Login (Google sign-in + entitlement server) is on only when ENTITLEMENT_URL
@@ -300,7 +300,9 @@ function getRuntime() {
   if (process.platform === 'win32') {
     const R_ROOT = path.join(rp, 'runtime', 'R.win');
     const binDir = path.join(R_ROOT, 'bin');
-    const rscript = path.join(binDir, 'Rscript.exe');
+    // ShinyGO: start bin\x64\Rscript.exe directly
+    const x64Rscript = path.join(binDir, 'x64', 'Rscript.exe');
+    const rscript = fs.existsSync(x64Rscript) ? x64Rscript : path.join(binDir, 'Rscript.exe');
     if (!fs.existsSync(rscript)) {
       const msg = `Could not locate bundled Rscript.exe.\nresourcesPath: ${rp}\nExpected at: ${rscript}\n`;
       log('[FATAL]', msg);
@@ -389,7 +391,9 @@ function safeKill(proc) {
     if (process.platform === 'win32') {
       // SIGTERM doesn't reliably kill R on Windows — httpuv ignores it.
       // taskkill /T kills the entire process tree (Rscript + child R).
-      spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true });
+      // ShinyGO: spawnSync waits for taskkill to finish. With async spawn the
+      // app could exit before taskkill reached R, leaving it running.
+      spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true, timeout: 5000 });
     } else {
       // SIGTERM is the standard graceful shutdown on Linux/macOS.
       proc.kill('SIGTERM');

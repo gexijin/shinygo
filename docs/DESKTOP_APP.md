@@ -57,8 +57,9 @@ Electron (main.js)
   website never touches its database files.
 - **Packages:** an explicit ShinyGO list instead of iDEP's `DESCRIPTION`.
 - **Icons:** the hex logo redrawn in R at 1024 px (the original is 200 px).
-  Windows gets `build/icon.ico` with each size drawn separately; 16–48 px
-  show only the hexagon and helix, since text is unreadable that small.
+  Windows gets `build/icon.ico` with the logo drawn separately at each size
+  (16–256 px), which is much sharper than letting Windows shrink the 1024 px
+  PNG. Mac and Linux shrink the 1024 px PNGs well on their own.
 - **Test checklist:** `MANUAL_TESTING.md` is a ShinyGO release checklist
   instead of iDEP's sign-in and billing flows.
 - **CI workflows:**
@@ -104,13 +105,23 @@ the app was started from, which on Windows is the install folder. Fix:
 installed apps always use the per-user app data folder. Verified: the log
 now shows `AppData\Roaming`, and a reinstall keeps the downloads.
 
-**Windows: R left running after closing, dev only.** Under `npm start`, the
-second R process (`bin\x64\Rscript.exe`) sometimes survives and locks
-`electron\app` (`EBUSY` on the next start). The installed app always stopped
-R. To clear it:
-`Get-Process Rscript -ErrorAction SilentlyContinue | Stop-Process -Force`.
+**Windows: R sometimes left running after closing, so updates failed.**
+Updating failed with "Failed to uninstall old application files: 2" (twice;
+a restart cleared it). `Get-Process Rscript` showed a leftover
+`bin\x64\Rscript.exe` from the installed app, still running after ShinyGO
+closed and locking files in the install folder. The same leftover caused
+`EBUSY` under `npm start` (it locks `electron\app`). Cause, in `main.js`:
+- R was started through `bin\Rscript.exe`, a launcher that starts the real
+  R (`bin\x64\Rscript.exe`) as a second process.
+- On quit, `taskkill /T` was started but not waited for, so the app could
+  exit before it reached the second process. A race, hence "sometimes".
 
-iDEP Desktop has the Linux library and data folder bugs too.
+Fix: start `bin\x64\Rscript.exe` directly (one process), and wait for
+`taskkill` (`spawnSync`). To clear a leftover by hand:
+`Get-Process Rscript -ErrorAction SilentlyContinue | Stop-Process -Force`.
+Checked by step 6 of `electron/MANUAL_TESTING.md`.
+
+iDEP Desktop has the Linux library, data folder and R-left-running bugs too.
 
 ## Running it locally
 
