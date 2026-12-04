@@ -7,7 +7,7 @@ is built from iDEP Desktop's Electron shell (`orditus-llc/idep-enterprise`,
 `.github/workflows/build-electron-*.yml`. The web app itself is unchanged; the
 build copies it in.
 
-Login and payments are **off** (the code is kept, see
+Login and payments are **off**, but ready to share iDEP's (see
 [Turning login on later](#turning-login-on-later)).
 
 ## How it works
@@ -158,19 +158,29 @@ The site and the desktop app always come from the same commit:
 
 ## Turning login on later
 
-1. **Server:** add a separate `shinygoEntitlement` function to
-   `orditus-llc/idep-functions` (GCP project `idep-496415`). It checks the
-   Google token against ShinyGO's OAuth client, returns the free tier, and
-   signs a token with audience `shinygo-desktop`. Deploy only it:
-   `firebase deploy --only functions:shinygoEntitlement`.
-2. **Google:** create a "ShinyGO Desktop" OAuth client (Desktop app) in Cloud
-   Console → APIs & Services → Credentials. In `idep-496415` the sign-in page
-   says iDEP; a separate GCP project would say ShinyGO.
-3. **Desktop:** add `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`
-   and `ENTITLEMENT_URL` as CI secrets. Point `entitlement.js` at audience
-   `shinygo-desktop`, and rename the iDEP text in the login dialogs.
-4. **R:** port iDEP's token check (`R/auth_helpers.R`, uses `jose`) and add
-   `jose` to `install_packages.R`.
-5. **Paid tier (later):** a ShinyGO Stripe price. The desktop side already has
-   the Upgrade and Manage Subscription screens.
-6. Add sign-in and billing flows to `MANUAL_TESTING.md`, adapted from iDEP's.
+Login is shared with iDEP: the same backend (`orditus-llc/idep-functions`),
+Google sign-in client, and Stripe customer and Pro subscription. The plan is
+`MULTI-APP-AUTH-PLAN.md` on that repo's `plan/multi-app-auth` branch.
+
+**Already done here** (inactive until `ENTITLEMENT_URL` is set):
+- `entitlement.js`: `APP_ID = 'shinygo'`; accepts only `shinygo-desktop`
+  tokens (same issuer and public key as iDEP).
+- `auth-integration.js`: every backend call sends `X-App-Id: shinygo` and
+  `X-App-Version`. Manage Subscription shows the update dialog on
+  `update_required`. Dialogs say ShinyGO.
+- `R/auth_helpers.R` (uses `jose`): with login on, `server.R` refuses
+  sessions without the app's token, so only the ShinyGO window can use its R
+  server. The website has no key, so it skips this.
+- `test-auth.js` sends the new headers.
+
+**To turn it on:**
+1. Wait for iDEP 2.6.1 and the backend deploy. Until then the backend signs
+   every token for iDEP, so ShinyGO rejects them. Let the new backend run a
+   while first: rolling it back would lock ShinyGO users out.
+2. Add the secrets `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`,
+   `ENTITLEMENT_URL`, `CHECKOUT_URL`, `PORTAL_URL`, with iDEP's values. The
+   workflows write them into `electron/.env`.
+3. Check the backend: in `electron/`, with those values in `.env`,
+   `node test-auth.js` should print `app: shinygo`.
+4. Add sign-in and billing flows to `MANUAL_TESTING.md`, adapted from
+   iDEP's, and check the website still runs without login.

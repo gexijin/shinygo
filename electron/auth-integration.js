@@ -7,9 +7,21 @@ const { runPKCEFlow, refreshIdToken } = require('./auth');
 const {
   verifyEntitlement, entitlementStatus, graceMessage, graceDaysSince,
   GRACE_WARN_DAYS, GRACE_URGENT_DAYS, GRACE_EXPIRED_MESSAGE, SERVICE_DOWN_MESSAGE,
+  APP_ID,
 } = require('./entitlement');
 
-// Google OAuth errors that mean iDEP's OAuth client itself is broken (deleted,
+// Headers for every call to the shared backend. X-App-Id tells it which app is
+// asking (it signs the token for that app's audience); a missing or unknown ID
+// gets update_required. iDEP's old X-IDEP-App-Version header isn't needed.
+function appHeaders(idToken) {
+  return {
+    'Authorization': `Bearer ${idToken}`,
+    'X-App-Id':      APP_ID,
+    'X-App-Version': app.getVersion(),
+  };
+}
+
+// Google OAuth errors that mean our OAuth client itself is broken (deleted,
 // disabled, or bad credentials), as opposed to the user's refresh token.
 const CLIENT_ERRORS = new Set([
   'invalid_client', 'unauthorized_client', 'deleted_client', 'disabled_client',
@@ -141,7 +153,7 @@ async function ensureEntitlement(onProgress) {
       });
       idToken = tokens.id_token;
     } catch (err) {
-      // Google rejected iDEP's OAuth client itself: a browser sign-in would
+      // Google rejected our OAuth client itself: a browser sign-in would
       // fail the same way, so keep the token and run on grace if it's open;
       // otherwise tell the user it's on our side.
       if (err && CLIENT_ERRORS.has(err.oauthError)) {
@@ -219,10 +231,7 @@ async function ensureEntitlement(onProgress) {
   try {
     res = await fetch(ENTITLEMENT_URL, {
       method:  'POST',
-      headers: {
-        'Authorization':      `Bearer ${idToken}`,
-        'X-IDEP-App-Version': app.getVersion(),
-      },
+      headers: appHeaders(idToken),
     });
   } catch (err) {
     // GCP unreachable (DNS, connection refused, timeout) — can't refresh the
@@ -351,7 +360,7 @@ function setupShinyRequestAuth({ host, port, hmacSecret, identity, log }) {
 }
 
 /**
- * Start a Stripe Checkout session for iDEP Pro and return its URL.
+ * Start a Stripe Checkout session for Pro and return its URL.
  * The caller opens that URL in the user's system browser.
  *
  * @param {string} idToken - the Google ID token identifying the user
@@ -364,10 +373,7 @@ async function startProCheckout(idToken) {
   }
   const res = await fetch(CHECKOUT_URL, {
     method:  'POST',
-    headers: {
-      'Authorization':      `Bearer ${idToken}`,
-      'X-IDEP-App-Version': app.getVersion(),
-    },
+    headers: appHeaders(idToken),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -494,6 +500,7 @@ async function getActionIdToken(currentEmail) {
  * @returns {Promise<object>} one of:
  *   { identity }     // entitled — identity.tier is authoritative
  *   { proRequired }  // authenticated but not entitled → must pay (Checkout)
+ *   { updateRequired, message } // this app version is no longer supported
  *   { error }        // offline / server / revoked — caller falls back to session tier
  */
 async function fetchCurrentTier(idToken) {
@@ -501,10 +508,7 @@ async function fetchCurrentTier(idToken) {
   try {
     res = await fetch(ENTITLEMENT_URL, {
       method:  'POST',
-      headers: {
-        'Authorization':      `Bearer ${idToken}`,
-        'X-IDEP-App-Version': app.getVersion(),
-      },
+      headers: appHeaders(idToken),
     });
   } catch (err) {
     return { error: (err && err.message) || 'network error' };
@@ -529,6 +533,9 @@ async function fetchCurrentTier(idToken) {
   } catch { /* body wasn't JSON */ }
   if (code === 'pro_required') return { proRequired: true };
   if (code === 'access_revoked') return { revoked: true, message };
+  // The backend no longer supports this version: show the update dialog
+  // instead of a generic error.
+  if (code === 'update_required') return { updateRequired: true, message };
   return { error: `HTTP ${res.status}` };
 }
 
@@ -546,10 +553,7 @@ async function startPortalSession(idToken) {
   }
   const res = await fetch(PORTAL_URL, {
     method:  'POST',
-    headers: {
-      'Authorization':      `Bearer ${idToken}`,
-      'X-IDEP-App-Version': app.getVersion(),
-    },
+    headers: appHeaders(idToken),
   });
   if (!res.ok) {
     const text = await res.text();

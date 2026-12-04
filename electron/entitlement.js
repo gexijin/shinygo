@@ -13,9 +13,14 @@ const { jwtVerify, importSPKI } = require('jose');
 // public by design (see ../auth-pricing-setup/auth-setup-instructions.md).
 const PUBLIC_KEY_PATH = path.join(__dirname, 'keys', 'idep-entitlement-public.pem');
 
-// Must match the function's setIssuer() / setAudience() values.
+// Sent as X-App-Id; the shared backend (orditus-llc/idep-functions) serves
+// iDEP and ShinyGO and signs each app's tokens for its own audience.
+const APP_ID = 'shinygo';
+
+// Must match the function's setIssuer() / setAudience() values. The issuer and
+// key are shared with iDEP; the audience keeps the two apps' tokens apart.
 const EXPECTED_ISSUER   = 'idep-entitlement';
-const EXPECTED_AUDIENCE = 'idep-desktop';
+const EXPECTED_AUDIENCE = 'shinygo-desktop';
 const EXPECTED_ALG      = 'ES256';
 
 // Offline grace: how long past the JWT's `exp` we keep honoring a cached
@@ -83,7 +88,7 @@ const DAY_SEC = 24 * 60 * 60;
 // Shown when a cached entitlement has aged past exp + grace and the servers
 // still can't be reached.
 const GRACE_EXPIRED_MESSAGE =
-  `Can't reach iDEP servers for more than 30 days. Contact us at ${SUPPORT_EMAIL}.`;
+  `Can't reach ShinyGO servers for more than 30 days. Contact us at ${SUPPORT_EMAIL}.`;
 
 // Days since the last successful check (the entitlement's `iat`).
 function graceDaysSince(claims, nowSec = Math.floor(Date.now() / 1000)) {
@@ -113,23 +118,24 @@ function graceMessage(claims, nowSec = Math.floor(Date.now() / 1000)) {
   const daysSince = graceDaysSince(claims, nowSec);
   const daysLeft  = Math.max(0, Math.ceil((claims.exp + GRACE_PERIOD_SEC - nowSec) / DAY_SEC));
   if (daysSince < GRACE_WARN_DAYS) {
-    return "Can't reach iDEP servers. Using Cached Access.";
+    return "Can't reach ShinyGO servers. Using Cached Access.";
   }
   if (daysSince <= GRACE_URGENT_DAYS) {
-    return `Can't reach iDEP servers for the last ${daysSince} days. ` +
+    return `Can't reach ShinyGO servers for the last ${daysSince} days. ` +
       `Contact us at ${SUPPORT_EMAIL}.`;
   }
-  return `Can't reach iDEP servers for the last ${daysSince} days. ` +
+  return `Can't reach ShinyGO servers for the last ${daysSince} days. ` +
     `Access ends in ${daysLeft} day${daysLeft === 1 ? '' : 's'}. ` +
     `Contact us at ${SUPPORT_EMAIL}.`;
 }
 
-// Shown when Google rejects iDEP's OAuth client itself (deleted, disabled,
+// Shown when Google rejects our OAuth client itself (deleted, disabled,
 // bad credentials): our problem, not the user's, and nothing they can fix.
 const SERVICE_DOWN_MESSAGE =
-  `iDEP's sign-in service is unavailable. Contact us at ${SUPPORT_EMAIL}.`;
+  `ShinyGO's sign-in service is unavailable. Contact us at ${SUPPORT_EMAIL}.`;
 
 module.exports = {
+  APP_ID,
   verifyEntitlement,
   entitlementStatus,
   graceMessage,

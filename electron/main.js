@@ -540,8 +540,8 @@ async function signOutFlow() {
     defaultId: 0,
     cancelId: 1,
     title: 'Sign Out',
-    message: 'Sign out of iDEP?',
-    detail: 'iDEP will close and restart. You will need to sign in again.',
+    message: 'Sign out of ShinyGO?',
+    detail: 'ShinyGO will close and restart. You will need to sign in again.',
   };
   const { response } = win
     ? await dialog.showMessageBox(win, opts)
@@ -565,9 +565,9 @@ async function signOutFlow() {
       type: 'error',
       buttons: ['OK'],
       title: 'Sign Out Failed',
-      message: 'iDEP could not sign you out.',
+      message: 'ShinyGO could not sign you out.',
       detail: 'A credential file could not be removed (it may be in use). ' +
-        'Please fully quit iDEP and retry. If the issue persists, contact us ' +
+        'Please fully quit ShinyGO and retry. If the issue persists, contact us ' +
         'at info@orditus.com.\n\nLog: ' + LOG_FILE,
     };
     if (win) await dialog.showMessageBox(win, failOpts);
@@ -643,7 +643,7 @@ async function manageSubscriptionFlow() {
       if (tok.reason === 'account_mismatch') {
         dialog.showErrorBox(
           'Wrong Account',
-          `You signed in as ${tok.email || 'a different account'}, but iDEP is ` +
+          `You signed in as ${tok.email || 'a different account'}, but ShinyGO is ` +
           `signed in as ${identity.email}.\n\nTo switch accounts, use ` +
           `Account → Sign Out, then sign in again.`,
         );
@@ -676,6 +676,12 @@ async function manageSubscriptionFlow() {
       // Access deliberately revoked — don't route to Portal/Checkout at all.
       closeSpinner();
       await showAccessRevokedDialog({ message: tierRes.message });
+      return;
+    }
+    if (tierRes.updateRequired) {
+      // This version is no longer supported by the backend.
+      closeSpinner();
+      await showUpdateRequiredDialog({ message: tierRes.message, idToken });
       return;
     }
     if (tierRes.identity) {
@@ -768,7 +774,7 @@ async function openProCheckout(idToken, beforeOpen) {
       buttons: ['OK'],
       title: 'Finish in your browser',
       message: 'Complete your purchase in the browser window that opened.',
-      detail: 'Once payment is approved, reopen iDEP — you will have Premium access.',
+      detail: 'Once payment is approved, reopen ShinyGO — you will have Premium access.',
     });
   } catch (e) {
     if (beforeOpen) beforeOpen(); // dismiss the spinner before the error dialog too
@@ -791,18 +797,18 @@ async function showProUpgradeDialog(result) {
     buttons: ['Upgrade to Premium', 'Quit'],
     defaultId: 0,
     cancelId: 1,
-    title: 'iDEP Trial Ended',
-    message: 'Your iDEP free trial has ended.',
+    title: 'ShinyGO Trial Ended',
+    message: 'Your ShinyGO free trial has ended.',
     detail: (result && result.message) ||
-      'Upgrade to iDEP Premium to keep using the desktop app.',
+      'Upgrade to ShinyGO Premium to keep using the desktop app.',
   });
   if (response !== 0) return; // "Quit" chosen — nothing more to do.
   await openProCheckout(result.idToken); // "Upgrade to Premium" chosen.
 }
 
 // ---------- Update required dialog ----------
-// Shown when /entitlement denies a FREE user with reason 'update_required' —
-// their build is older than the free tier's minimum version. They can update
+// Shown when /entitlement denies a user with reason 'update_required' — their
+// build is older than the minimum version, or sends no/unknown X-App-Id. They can update
 // the app, or upgrade to Premium (never version-gated) to keep running their
 // current version. The app quits afterward either way (the auth gate failed).
 async function showUpdateRequiredDialog(result) {
@@ -812,7 +818,7 @@ async function showUpdateRequiredDialog(result) {
     defaultId: 0,
     cancelId: 2,
     title: 'Update Required',
-    message: 'A newer version of iDEP is required on the free tier.',
+    message: 'A newer version of ShinyGO is required.',
     detail: (result && result.message) ||
       'Update to the latest release, or upgrade to Premium to keep using your ' +
       'current version.',
@@ -835,7 +841,7 @@ async function showAccessRevokedDialog(result) {
     type: 'warning',
     buttons: ['OK'],
     title: 'Access Revoked',
-    message: 'Your iDEP access has been revoked.',
+    message: 'Your ShinyGO access has been revoked.',
     detail: (result && result.message) ||
       'Contact us at info@orditus.com if you believe this is in error.',
   });
@@ -920,7 +926,7 @@ async function createWindow() {
           await dialog.showMessageBox({
             type: result.graceWarning.urgent ? 'warning' : 'info',
             buttons: ['OK'],
-            title: "Can't Reach iDEP Servers",
+            title: "Can't Reach ShinyGO Servers",
             message: result.graceWarning.message,
           });
         } catch {}

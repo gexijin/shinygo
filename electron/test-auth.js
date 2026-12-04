@@ -16,7 +16,8 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const { exec } = require('child_process');
 const { runPKCEFlow } = require('./auth');
-const { verifyEntitlement, entitlementStatus } = require('./entitlement');
+const { verifyEntitlement, entitlementStatus, APP_ID } = require('./entitlement');
+const { version } = require('./package.json');
 
 const clientId       = process.env.GOOGLE_OAUTH_CLIENT_ID;
 const clientSecret   = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
@@ -59,7 +60,11 @@ function openInBrowser(url) {
   try {
     const res = await fetch(ENTITLEMENT_URL, {
       method:  'POST',
-      headers: { 'Authorization': `Bearer ${tokens.id_token}` },
+      headers: {
+        'Authorization': `Bearer ${tokens.id_token}`,
+        'X-App-Id':      APP_ID,
+        'X-App-Version': version,
+      },
     });
     const body = await res.text();
     console.log(`HTTP ${res.status}: ${body.slice(0, 80)}…`);
@@ -78,7 +83,7 @@ function openInBrowser(url) {
     console.log('   tier        :', claims.tier);
     console.log('   features    :', JSON.stringify(claims.features));
     console.log('   exp         :', new Date(claims.exp * 1000).toISOString());
-    console.log('   grace_until :', new Date(claims.grace_until * 1000).toISOString());
+    console.log('   app         :', claims.app);
     console.log('   status      :', status);
     console.log('\n🚀 End-to-end verified: PKCE → Google → /entitlement → local signature check.');
   } catch (err) {

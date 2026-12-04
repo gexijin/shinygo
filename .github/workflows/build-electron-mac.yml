@@ -451,7 +451,7 @@ jobs:
           cat("[test] OK: running the bundled R\n")
 
           required <- c("shiny", "plotly", "RSQLite", "igraph", "visNetwork",
-                        "AnnotationDbi", "KEGGREST", "KEGGgraph", "STRINGdb")
+                        "AnnotationDbi", "KEGGREST", "KEGGgraph", "STRINGdb", "jose")
           for (pkg in required) {
             if (!requireNamespace(pkg, quietly = TRUE)) {
               stop("[test] FAIL: package '", pkg, "' not loadable")
