@@ -1,9 +1,9 @@
 # R/mod_sidebar.R
 app_sidebar_ui <- function() {
   sidebarPanel(
-    titlePanel("ShinyGO 0.86.0",
+    titlePanel("ShinyGO 0.87.0",
       tags$head(tags$link(rel = "icon", type = "image/png", href = "favicon.png"),
-            tags$title("ShinyGO 0.86"))
+            tags$title("ShinyGO 0.87"))
     ),
     # use conditional panel to hide the selectOrg input
     conditionalPanel(
