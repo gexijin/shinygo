@@ -171,6 +171,8 @@ Google sign-in client, and Stripe customer and Pro subscription. The plan is
 - `R/auth_helpers.R` (uses `jose`): with login on, `server.R` refuses
   sessions without the app's token, so only the ShinyGO window can use its R
   server. The website has no key, so it skips this.
+  `has_feature(session, "shinygo.premium")` is ready for future Pro features
+  (unused; Pro users get that feature from Stripe).
 - `test-auth.js` sends the new headers.
 
 **To turn it on:**
