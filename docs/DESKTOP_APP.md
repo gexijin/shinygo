@@ -133,6 +133,8 @@ iDEP Desktop has the Linux library, data folder and R-left-running bugs too.
 
 ## Releasing
 
+Step-by-step guide for first-timers: [`RELEASING.md`](RELEASING.md). In short:
+
 The site and the desktop app always come from the same commit:
 
 1. On the version branch (e.g. `v870`), set `version` in
