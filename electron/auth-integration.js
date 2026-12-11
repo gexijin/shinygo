@@ -7,7 +7,7 @@ const { runPKCEFlow, refreshIdToken } = require('./auth');
 const {
   verifyEntitlement, entitlementStatus, graceMessage, graceDaysSince,
   GRACE_WARN_DAYS, GRACE_URGENT_DAYS, GRACE_EXPIRED_MESSAGE, SERVICE_DOWN_MESSAGE,
-  APP_ID,
+  APP_ID, PLATFORM,
 } = require('./entitlement');
 
 // Headers for every call to the shared backend. X-App-Id tells it which app is
@@ -18,6 +18,7 @@ function appHeaders(idToken) {
     'Authorization': `Bearer ${idToken}`,
     'X-App-Id':      APP_ID,
     'X-App-Version': app.getVersion(),
+    'X-App-Platform': PLATFORM, // windows / mac / linux
   };
 }
 

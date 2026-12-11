@@ -168,8 +168,9 @@ Google sign-in client, and Stripe customer and Pro subscription. The plan is
 **Already done here** (inactive until `ENTITLEMENT_URL` is set):
 - `entitlement.js`: `APP_ID = 'shinygo'`; accepts only `shinygo-desktop`
   tokens (same issuer and public key as iDEP).
-- `auth-integration.js`: every backend call sends `X-App-Id: shinygo` and
-  `X-App-Version`. Manage Subscription shows the update dialog on
+- `auth-integration.js`: every backend call sends `X-App-Id: shinygo`,
+  `X-App-Version` and `X-App-Platform` (`windows` / `mac` / `linux`, stored as
+  `shinygo_platform`, latest check-in only). Manage Subscription shows the update dialog on
   `update_required`. Dialogs say ShinyGO.
 - `R/auth_helpers.R` (uses `jose`): with login on, `server.R` refuses
   sessions without the app's token, so only the ShinyGO window can use its R
