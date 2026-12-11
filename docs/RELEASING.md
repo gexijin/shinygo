@@ -6,8 +6,10 @@ apps show an update prompt.
 
 - **The version lives in one place:** `electron/package.json` → `"version"`. The tag
   must match it exactly, and CI stops within seconds if it doesn't.
-- **`release` is also what the ShinyGO website deploys.** Merging into `release`
-  updates the site, so the site and the desktop app always ship from the same commit.
+- **`release` is also the branch the ShinyGO website is deployed from.** Merging
+  only updates the branch on GitHub. The live site changes when the server pulls
+  `release` and its containers are restarted, which is a separate, manual step.
+  Deploy the site from the same commit you tag, so the site and the desktop app match.
 
 ## Before your first release (one time)
 
@@ -27,8 +29,8 @@ Example: releasing 0.87.0 from the `v870` branch.
    `"version": "0.87.0"`. If not, change it, then commit and push.
 
 2. **Merge into `release`.** Open a pull request `v870` → `release` on GitHub and merge it.
-   - This deploys the website.
-   - It also builds **unsigned test installers** for Windows, Mac and Linux. Find them
+   - This doesn't change the live website yet (see the top of this file).
+   - It builds **unsigned test installers** for Windows, Mac and Linux. Find them
      under Actions → the "Build …" runs → Artifacts. They're kept for 3 days.
 
 3. **Test the installers** with `electron/MANUAL_TESTING.md`.
@@ -52,6 +54,9 @@ Example: releasing 0.87.0 from the `v870` branch.
    - Download one installer and install it as a final check.
 
 Installed apps now see "update available" the next time they start.
+
+7. **Deploy the website** from the same `release` branch, the usual way on the server
+   (pull `release`, restart the containers).
 
 ## If something goes wrong
 

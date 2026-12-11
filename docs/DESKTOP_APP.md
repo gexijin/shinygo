@@ -139,7 +139,8 @@ The site and the desktop app always come from the same commit:
 
 1. On the version branch (e.g. `v870`), set `version` in
    `electron/package.json` to match (0.87.0).
-2. Merge into `release`. The server deploys `release`, and the push builds
+2. Merge into `release` (the branch the website is deployed from; the server
+   still has to pull it and restart). The push builds
    unsigned test installers on all 3 platforms (Actions → the run →
    Artifacts, kept 3 days). Test them with `electron/MANUAL_TESTING.md`.
    Unsigned Mac builds need `xattr -cr /Applications/ShinyGO.app`.
