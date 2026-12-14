@@ -19,7 +19,11 @@ tag build fails:
 - **Mac signing:** `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`
 - **Windows signing (SSL.com):** `ES_USERNAME`, `ES_PASSWORD`, `ES_TOTP_SECRET`. Each Windows
   release uses 1 prepaid signing credit, shared with iDEP.
-- **`ENTITLEMENT_URL` must NOT exist** until login is meant to go live. Setting it turns login on.
+- **Sign-in:** `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `ENTITLEMENT_URL`,
+  `CHECKOUT_URL`, `PORTAL_URL`. The build doesn't fail without these, but **every release
+  needs them**: they're baked into the installer when it's built, so a release built
+  without them has sign-in off for good and can't be made to update. Changing a value
+  only affects builds made after the change.
 
 ## Steps
 
