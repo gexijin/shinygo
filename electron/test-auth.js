@@ -16,7 +16,7 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const { exec } = require('child_process');
 const { runPKCEFlow } = require('./auth');
-const { verifyEntitlement, entitlementStatus, APP_ID } = require('./entitlement');
+const { verifyEntitlement, entitlementStatus, APP_ID, PLATFORM } = require('./entitlement');
 const { version } = require('./package.json');
 
 const clientId       = process.env.GOOGLE_OAUTH_CLIENT_ID;
@@ -64,6 +64,7 @@ function openInBrowser(url) {
         'Authorization': `Bearer ${tokens.id_token}`,
         'X-App-Id':      APP_ID,
         'X-App-Version': version,
+        'X-App-Platform': PLATFORM,
       },
     });
     const body = await res.text();

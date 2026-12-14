@@ -8,6 +8,8 @@
 #
 #   verify_shiny_jwt()             check a token, return its claims or NULL
 #   shiny_identity_from_session()  the same, for a session's request header
+#   has_feature()                  TRUE if the signed-in user has a Pro feature,
+#                                  e.g. has_feature(session, "shinygo.premium")
 # ----------------------------------------------------------------------------
 
 # Returns the claims (email, tier, features, ...), or NULL if the token is
@@ -40,4 +42,11 @@ shiny_identity_from_session <- function(session) {
   auth_header <- session$request$HTTP_AUTHORIZATION
   if (is.null(auth_header)) return(NULL)
   verify_shiny_jwt(sub("^Bearer\\s+", "", auth_header, ignore.case = TRUE))
+}
+
+# FALSE without a desktop login or on the free tier. Nothing uses it yet; it is
+# ready for the first ShinyGO Pro feature (Stripe gives Pro users
+# "shinygo.premium").
+has_feature <- function(session, feature) {
+  feature %in% unlist(session$userData$identity$features)
 }

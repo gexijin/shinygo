@@ -761,7 +761,7 @@ const RELEASES_PAGE = process.env.RELEASES_PAGE ||
   'https://github.com/gexijin/shinygo/releases/latest';
 
 // Open Stripe Checkout for Premium in the system browser, then tell the user
-// to finish there. Shared by the trial-ended and update-required dialogs.
+// to finish there. Shared by the trial-ended dialog and Manage Subscription.
 // Note: the paid tier is called "Premium" to customers (it's the Stripe
 // Product name); the wire vocabulary stays `pro` / `pro_required`.
 async function openProCheckout(idToken, beforeOpen) {
@@ -774,7 +774,8 @@ async function openProCheckout(idToken, beforeOpen) {
       buttons: ['OK'],
       title: 'Finish in your browser',
       message: 'Complete your purchase in the browser window that opened.',
-      detail: 'Once payment is approved, reopen ShinyGO — you will have Premium access.',
+      detail: 'Once payment is approved, your Premium subscription is active. ' +
+        'Premium currently unlocks premium features in iDEP; ShinyGO stays fully free.',
     });
   } catch (e) {
     if (beforeOpen) beforeOpen(); // dismiss the spinner before the error dialog too
@@ -797,10 +798,10 @@ async function showProUpgradeDialog(result) {
     buttons: ['Upgrade to Premium', 'Quit'],
     defaultId: 0,
     cancelId: 1,
-    title: 'ShinyGO Trial Ended',
-    message: 'Your ShinyGO free trial has ended.',
+    title: 'Free Trial Ended',
+    message: 'Your free trial has ended.',
     detail: (result && result.message) ||
-      'Upgrade to ShinyGO Premium to keep using the desktop app.',
+      'Upgrade to Premium to keep using ShinyGO.',
   });
   if (response !== 0) return; // "Quit" chosen — nothing more to do.
   await openProCheckout(result.idToken); // "Upgrade to Premium" chosen.
@@ -808,28 +809,26 @@ async function showProUpgradeDialog(result) {
 
 // ---------- Update required dialog ----------
 // Shown when /entitlement denies a user with reason 'update_required' — their
-// build is older than the minimum version, or sends no/unknown X-App-Id. They can update
-// the app, or upgrade to Premium (never version-gated) to keep running their
-// current version. The app quits afterward either way (the auth gate failed).
+// build is older than the minimum version, or sends no/unknown X-App-Id. They can
+// update the app or quit. No "Upgrade to Premium" button: buying Premium can't get
+// past an unsupported client, so it would only lead to a checkout error.
+// The app quits afterward either way (the auth gate failed).
 async function showUpdateRequiredDialog(result) {
   const { response } = await dialog.showMessageBox({
     type: 'info',
-    buttons: ['Update', 'Upgrade to Premium', 'Quit'],
+    buttons: ['Update', 'Quit'],
     defaultId: 0,
-    cancelId: 2,
+    cancelId: 1,
     title: 'Update Required',
     message: 'A newer version of ShinyGO is required.',
     detail: (result && result.message) ||
-      'Update to the latest release, or upgrade to Premium to keep using your ' +
-      'current version.',
+      'Please install the latest release to keep using ShinyGO.',
   });
 
   if (response === 0) {
     await shell.openExternal(RELEASES_PAGE); // "Update" → download latest.
-  } else if (response === 1) {
-    await openProCheckout(result.idToken);   // "Upgrade to Premium" → keep version.
   }
-  // response === 2 ("Quit"): nothing.
+  // response === 1 ("Quit"): nothing.
 }
 
 // ---------- Access revoked dialog ----------

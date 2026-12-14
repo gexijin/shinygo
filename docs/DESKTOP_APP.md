@@ -133,11 +133,14 @@ iDEP Desktop has the Linux library, data folder and R-left-running bugs too.
 
 ## Releasing
 
+Step-by-step guide for first-timers: [`RELEASING.md`](RELEASING.md). In short:
+
 The site and the desktop app always come from the same commit:
 
 1. On the version branch (e.g. `v870`), set `version` in
    `electron/package.json` to match (0.87.0).
-2. Merge into `release`. The server deploys `release`, and the push builds
+2. Merge into `release` (the branch the website is deployed from; the server
+   still has to pull it and restart). The push builds
    unsigned test installers on all 3 platforms (Actions → the run →
    Artifacts, kept 3 days). Test them with `electron/MANUAL_TESTING.md`.
    Unsigned Mac builds need `xattr -cr /Applications/ShinyGO.app`.
@@ -165,12 +168,15 @@ Google sign-in client, and Stripe customer and Pro subscription. The plan is
 **Already done here** (inactive until `ENTITLEMENT_URL` is set):
 - `entitlement.js`: `APP_ID = 'shinygo'`; accepts only `shinygo-desktop`
   tokens (same issuer and public key as iDEP).
-- `auth-integration.js`: every backend call sends `X-App-Id: shinygo` and
-  `X-App-Version`. Manage Subscription shows the update dialog on
+- `auth-integration.js`: every backend call sends `X-App-Id: shinygo`,
+  `X-App-Version` and `X-App-Platform` (`windows` / `mac` / `linux`, stored as
+  `shinygo_platform`, latest check-in only). Manage Subscription shows the update dialog on
   `update_required`. Dialogs say ShinyGO.
 - `R/auth_helpers.R` (uses `jose`): with login on, `server.R` refuses
   sessions without the app's token, so only the ShinyGO window can use its R
   server. The website has no key, so it skips this.
+  `has_feature(session, "shinygo.premium")` is ready for future Pro features
+  (unused; Pro users get that feature from Stripe).
 - `test-auth.js` sends the new headers.
 
 **To turn it on:**

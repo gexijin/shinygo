@@ -16,6 +16,8 @@ const PUBLIC_KEY_PATH = path.join(__dirname, 'keys', 'idep-entitlement-public.pe
 // Sent as X-App-Id; the shared backend (orditus-llc/idep-functions) serves
 // iDEP and ShinyGO and signs each app's tokens for its own audience.
 const APP_ID = 'shinygo';
+// Sent as X-App-Platform; the backend stores it as <app>_platform.
+const PLATFORM = { win32: 'windows', darwin: 'mac', linux: 'linux' }[process.platform];
 
 // Must match the function's setIssuer() / setAudience() values. The issuer and
 // key are shared with iDEP; the audience keeps the two apps' tokens apart.
@@ -136,6 +138,7 @@ const SERVICE_DOWN_MESSAGE =
 
 module.exports = {
   APP_ID,
+  PLATFORM,
   verifyEntitlement,
   entitlementStatus,
   graceMessage,
