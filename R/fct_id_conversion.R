@@ -138,21 +138,22 @@ convertID <- function(query, selectOrg) {
 
     convert_species <- connect_convert_db_org(.app$datapath, selectOrg)
     result <- dbGetQuery(convert_species, querySTMT)
+    idIndex <- dbGetQuery(convert_species, "select id, idType from idIndex")
     dbDisconnect(convert_species)
 
     if (dim(result)[1] == 0) {
       return(NULL)
     }
 
-    # IDs can match several ID types; keep the type that matched the most.
-    bestIDtype <- as.integer(
-      names(
-        sort(
-          table(result$idType),
-          decreasing = TRUE
-        )
-      )[1]
-    )
+    # IDs can match several ID types; keep the type that matched the most
+    # pasted IDs. Counting rows instead let a wrong type win when its IDs map
+    # to several genes (numbers as GeneCards IDs, ENSG IDs as HPA IDs).
+    # Ties: prefer Ensembl, then Entrez, then the type with the most rows.
+    nIDs <- tapply(result$id, result$idType, function(x) length(unique(x)))
+    nRows <- as.numeric(table(result$idType)[names(nIDs)])
+    typeName <- idIndex$idType[match(names(nIDs), idIndex$id)]
+    preferred <- match(typeName, c("ensembl_gene_id", "entrezgene_id"), nomatch = 3)
+    bestIDtype <- as.integer(names(nIDs)[order(-nIDs, preferred, -nRows)][1])
     result <- result[result$idType == bestIDtype, ]
 
     speciesMatched <- as.data.frame(paste("Using selected species ", findSpeciesByIdName(selectOrg)))
